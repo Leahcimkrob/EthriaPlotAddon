@@ -15,6 +15,7 @@ import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.input.DialogInput;
+import io.papermc.paper.registry.data.dialog.input.TextDialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
@@ -27,6 +28,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
@@ -389,20 +391,31 @@ public final class PlotInfoCommand implements SubcommandExecutor, Listener {
             String owner = resolveUserName(record.ownerName(), record.ownerId());
             String executor = resolveUserName(record.teamlerName(), record.teamlerId());
             String note = valueOrUnknown(record.note());
-            int firstPageNoteLength = Math.min(160, note.codePointCount(0, note.length()));
-            String firstPageNote = takeCodePoints(note, firstPageNoteLength);
+            // Keep pages below Minecraft's book page limit (UTF-16 units), including
+            // the configured template surrounding the placeholder.
             String firstPage = bookConfig.getDetailsPage() + "\n\n" + bookConfig.getNotePage();
-            meta.addPages(miniMessage.deserialize(firstPage,
+            var pages = new java.util.ArrayList<net.kyori.adventure.text.Component>();
+            int firstPageNoteLength = Math.min(140, note.codePointCount(0, note.length()));
+            String firstPageNote = takeCodePoints(note, firstPageNoteLength);
+            String activeColor = activeNoteColor(firstPageNote);
+            pages.add(miniMessage.deserialize(firstPage,
                             Placeholder.unparsed("owner", owner),
                             Placeholder.unparsed("executor", executor),
                             Placeholder.unparsed("note", firstPageNote)));
             String remainingNote = dropCodePoints(note, firstPageNoteLength);
             while (!remainingNote.isEmpty()) {
-                String pageText = takeCodePoints(remainingNote, 220);
-                meta.addPages(miniMessage.deserialize(bookConfig.getNoteContinuationPage(),
+                int chunkLength = Math.min(100, remainingNote.codePointCount(0, remainingNote.length()));
+                String pageText = takeCodePoints(remainingNote, chunkLength);
+                String continuationTemplate = bookConfig.getNoteContinuationPage();
+                // Remove template color tags around <note>; otherwise e.g. its
+                // default <white> overrides the carried color at render time.
+                continuationTemplate = continuationTemplate.replaceAll("(?i)</?(?:black|dark_blue|dark_green|dark_aqua|dark_red|dark_purple|gold|gray|grey|dark_gray|dark_grey|blue|green|aqua|red|light_purple|yellow|white|#[0-9a-f]{6})>", "");
+                pages.add(miniMessage.deserialize(activeColor + continuationTemplate,
                         Placeholder.unparsed("note", pageText)));
+                activeColor = activeNoteColor(activeColor + pageText);
                 remainingNote = dropCodePoints(remainingNote, pageText.codePointCount(0, pageText.length()));
             }
+            meta.pages(pages);
             book.setItemMeta(meta);
             player.openBook(book);
         } catch (SQLException | IllegalArgumentException exception) {
@@ -419,6 +432,36 @@ public final class PlotInfoCommand implements SubcommandExecutor, Listener {
     private String dropCodePoints(String value, int count) {
         int start = value.offsetByCodePoints(0, Math.min(count, value.codePointCount(0, value.length())));
         return value.substring(start);
+    }
+
+    private String activeNoteColor(String text) {
+        String color = "<black>";
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '\u00a7' && i + 1 < text.length()) {
+                char code = Character.toLowerCase(text.charAt(++i));
+                String legacyColor = switch (code) {
+                    case '0' -> "<black>"; case '1' -> "<dark_blue>"; case '2' -> "<dark_green>";
+                    case '3' -> "<dark_aqua>"; case '4' -> "<dark_red>"; case '5' -> "<dark_purple>";
+                    case '6' -> "<gold>"; case '7' -> "<gray>"; case '8' -> "<dark_gray>";
+                    case '9' -> "<blue>"; case 'a' -> "<green>"; case 'b' -> "<aqua>";
+                    case 'c' -> "<red>"; case 'd' -> "<light_purple>"; case 'e' -> "<yellow>";
+                    case 'f' -> "<white>"; case 'r' -> "<black>"; default -> null;
+                };
+                if (legacyColor != null) color = legacyColor;
+            } else if (text.charAt(i) == '<') {
+                int end = text.indexOf('>', i + 1);
+                if (end > i) {
+                    String tag = text.substring(i + 1, end).toLowerCase(java.util.Locale.ROOT);
+                    if (tag.matches("#[0-9a-f]{6}") || tag.matches("(?:dark_)?(?:red|blue|green|aqua|purple|gray|grey|yellow|gold|black|white|light_purple|dark_gray|dark_grey|dark_aqua|dark_green|dark_red|dark_blue)")) {
+                        color = text.substring(i, end + 1);
+                    } else if (tag.equals("reset")) {
+                        color = "<black>";
+                    }
+                    i = end;
+                }
+            }
+        }
+        return color;
     }
 
     private boolean addRecord(Player player, String[] args) {
@@ -439,7 +482,8 @@ public final class PlotInfoCommand implements SubcommandExecutor, Listener {
         Dialog dialog = Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Plotinfo hinzufügen"))
                         .inputs(List.of(DialogInput.text("note", 300,
-                                Component.text("Bemerkung (max. 256 Zeichen)"), true, "", 256, null)))
+                                Component.text("Bemerkung (max. 256 Zeichen)"), true, "", 256,
+                                TextDialogInput.MultilineOptions.create(null, 80))))
                         .canCloseWithEscape(true)
                         .build())
                 .type(DialogType.confirmation(
@@ -517,7 +561,7 @@ public final class PlotInfoCommand implements SubcommandExecutor, Listener {
                 .base(DialogBase.builder(Component.text(plugin.getMessageManager().getRawMessage("plotinfo_edit_dialog_title")))
                         .inputs(List.of(DialogInput.text("note", 300,
                                 Component.text(plugin.getMessageManager().getRawMessage("plotinfo_edit_dialog_label")),
-                                true, note, 256, null)))
+                                true, note, 256, TextDialogInput.MultilineOptions.create(null, 80))))
                         .canCloseWithEscape(true)
                         .build())
                 .type(DialogType.confirmation(
@@ -608,11 +652,16 @@ public final class PlotInfoCommand implements SubcommandExecutor, Listener {
         return true;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onPendingDeleteChat(AsyncChatEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         if (!pendingDeletes.containsKey(playerId)) return;
         String message = PlainTextComponentSerializer.plainText().serialize(event.message()).strip();
+        if (message.equalsIgnoreCase("exit")) {
+            event.setCancelled(true);
+            pendingDeletes.remove(playerId);
+            return;
+        }
         if (!message.equalsIgnoreCase("confirm") && !message.equalsIgnoreCase("cancel")) return;
         event.setCancelled(true);
         Player chatPlayer = event.getPlayer();
