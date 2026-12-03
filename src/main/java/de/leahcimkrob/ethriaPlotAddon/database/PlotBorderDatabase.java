@@ -1,0 +1,204 @@
+package de.leahcimkrob.ethriaPlotAddon.database;
+
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+/** Connection and schema initialization for the plot border catalog. */
+public final class PlotBorderDatabase implements AutoCloseable {
+    private final JavaPlugin plugin;
+    private Connection connection;
+    private boolean mysql;
+
+    public PlotBorderDatabase(JavaPlugin plugin) {
+        this.plugin = Objects.requireNonNull(plugin, "plugin");
+    }
+
+    public synchronized void initialize() throws Exception {
+        close();
+        File settingsFile = new File(plugin.getDataFolder(), "database/plotborder_db.yml");
+        if (!settingsFile.exists()) plugin.saveResource("database/plotborder_db.yml", false);
+        FileConfiguration settings = YamlConfiguration.loadConfiguration(settingsFile);
+        String type = settings.getString("type", "sqlite").trim().toLowerCase(Locale.ROOT);
+        if (!type.equals("sqlite") && !type.equals("mysql")) {
+            throw new IllegalArgumentException("database/plotborder_db.yml: type must be sqlite or mysql");
+        }
+        mysql = type.equals("mysql");
+        connection = mysql ? openMysql(settings) : openSqlite(settings);
+        createTable();
+        plugin.getLogger().info("PlotBorder database ready (" + type + ", table: plotborder_border).");
+    }
+
+    private Connection openSqlite(FileConfiguration settings) throws SQLException {
+        String configured = settings.getString("sqlite.file", "database/plotborder.db");
+        File file = new File(configured);
+        if (!file.isAbsolute()) file = new File(plugin.getDataFolder(), configured);
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new SQLException("Could not create SQLite directory: " + parent);
+        }
+        return DriverManager.getConnection("jdbc:sqlite:" + file.getAbsolutePath());
+    }
+
+    private Connection openMysql(FileConfiguration settings) throws SQLException {
+        return MySqlDatabase.open(settings.getString("mysql.host", "localhost"),
+                settings.getInt("mysql.port", 3306), settings.getString("mysql.database", "global_ethriaaddon_plotborder"),
+                settings.getString("mysql.username", "minecraft"), settings.getString("mysql.password", ""),
+                settings.getBoolean("mysql.useSSL", false));
+    }
+
+    private void createTable() throws SQLException {
+        String id = mysql ? "BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
+        String text = mysql ? "VARCHAR(255)" : "TEXT";
+        String table = "CREATE TABLE IF NOT EXISTS plotborder_border ("
+                + "id " + id + ","
+                + "blockname " + text + " NOT NULL,"
+                + "permission " + text + " NOT NULL,"
+                + "once BOOLEAN NOT NULL DEFAULT FALSE"
+                + ")" + (mysql ? " ENGINE=InnoDB" : "");
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(table);
+            statement.execute("CREATE TABLE IF NOT EXISTS plotborder_permissions ("
+                    + "id " + id + ","
+                    + "permission " + text + " NOT NULL UNIQUE,"
+                    + "display_item " + (mysql ? "LONGTEXT" : "TEXT") + ","
+                    + "sort_order INTEGER NOT NULL DEFAULT 0"
+                    + ")" + (mysql ? " ENGINE=InnoDB" : ""));
+        }
+    }
+
+    public synchronized void addBorder(String blockName, String permission, boolean once) throws SQLException {
+        ensureOpen();
+        String sql = "INSERT INTO plotborder_border(blockname, permission, once) VALUES(?,?,?)";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, blockName);
+            statement.setString(2, permission);
+            statement.setBoolean(3, once);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized void updateBorderPermission(long id, String permission) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE plotborder_border SET permission = ? WHERE id = ?")) {
+            statement.setString(1, permission);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized void deleteBorder(long id) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement("DELETE FROM plotborder_border WHERE id = ?")) {
+            statement.setLong(1, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized List<BorderEntry> getBorders() throws SQLException {
+        ensureOpen();
+        List<BorderEntry> result = new ArrayList<>();
+        try (Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery("SELECT id, blockname, permission, once FROM plotborder_border ORDER BY once ASC, blockname COLLATE NOCASE ASC")) {
+            while (rows.next()) {
+                result.add(new BorderEntry(rows.getLong("id"), rows.getString("blockname"),
+                        rows.getString("permission"), rows.getBoolean("once")));
+            }
+        }
+        return result;
+    }
+
+    public synchronized List<PermissionEntry> getPermissions() throws SQLException {
+        ensureOpen();
+        List<PermissionEntry> result = new ArrayList<>();
+        try (Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery("SELECT id, permission, display_item, sort_order FROM plotborder_permissions ORDER BY sort_order ASC, id ASC")) {
+            while (rows.next()) result.add(new PermissionEntry(rows.getLong("id"), rows.getString("permission"),
+                    rows.getString("display_item"), rows.getInt("sort_order")));
+        }
+        return result;
+    }
+
+    public synchronized long addPermission(String permission, int sortOrder) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO plotborder_permissions(permission, display_item, sort_order) VALUES(?,?,?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            statement.setString(1, permission);
+            statement.setString(2, null);
+            statement.setInt(3, sortOrder);
+            statement.executeUpdate();
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                return keys.next() ? keys.getLong(1) : -1;
+            }
+        }
+    }
+
+    public synchronized void updatePermission(long id, String permission) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET permission = ? WHERE id = ?")) {
+            statement.setString(1, permission);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized void deletePermission(long id) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement("DELETE FROM plotborder_permissions WHERE id = ?")) {
+            statement.setLong(1, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized void updatePermissionDisplayItem(long id, String displayItem) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET display_item = ? WHERE id = ?")) {
+            statement.setString(1, displayItem);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized void updatePermissionSortOrder(long id, int sortOrder) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET sort_order = ? WHERE id = ?")) {
+            statement.setInt(1, sortOrder);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
+    }
+
+    private void ensureOpen() throws SQLException {
+        if (connection == null || connection.isClosed()) throw new SQLException("PlotBorder database is not initialized.");
+    }
+
+    public record BorderEntry(long id, String blockName, String permission, boolean once) { }
+    public record PermissionEntry(long id, String permission, String displayItem, int sortOrder) { }
+
+    @Override
+    public synchronized void close() {
+        if (connection != null) {
+            try {
+                connection.close();
+            } catch (SQLException exception) {
+                plugin.getLogger().warning("Could not close PlotBorder database: " + exception.getMessage());
+            } finally {
+                connection = null;
+            }
+        }
+    }
+}

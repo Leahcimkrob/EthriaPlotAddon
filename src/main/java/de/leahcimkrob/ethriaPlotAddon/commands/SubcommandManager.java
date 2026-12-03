@@ -1,6 +1,7 @@
 package de.leahcimkrob.ethriaPlotAddon.commands;
 
 import de.leahcimkrob.ethriaPlotAddon.EthriaPlotAddon;
+import de.leahcimkrob.ethriaPlotAddon.commands.plotborder.PlotBorderCommand;
 import org.bukkit.entity.Player;
 
 import java.util.HashMap;
@@ -46,6 +47,10 @@ public class SubcommandManager {
         // Plot-Info zum aktuellen Plot anzeigen und Einträge bearbeiten
         registerSubcommand("plotinfo", new PlotInfoCommand(plugin));
 
+        // Plot-Rand Verwaltung
+        PlotBorderCommand plotBorderGui = new PlotBorderCommand(plugin);
+        registerSubcommand("plotborder", plotBorderGui);
+
         // Help-Command (wird nach der Initialisierung registriert)
         // Wird in setHelpCommand() gesetzt
     }
@@ -64,6 +69,11 @@ public class SubcommandManager {
         SubcommandExecutor executor = subcommands.get(name.toLowerCase());
         if (executor == null) {
             return false;
+        }
+
+        // The player-facing border list is public; only its config editor is admin-only.
+        if (name.equalsIgnoreCase("plotborder") && args.length == 1 && args[0].equalsIgnoreCase("border")) {
+            return executor.execute(player, args);
         }
 
         // Prüfe Berechtigung

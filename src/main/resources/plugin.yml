@@ -10,6 +10,9 @@ commands:
   plotaddon:
     description: Hauptbefehl für das EthriaPlotAddon
     usage: /plotaddon <subcommand>
+  plotborder:
+    description: Plotborder-Verwaltung
+    usage: /plotborder <border|config border|config permission border>
 
 depend:
   - PlotSquared
@@ -35,6 +38,7 @@ permissions:
       ethriaplotaddon.plotinfo.edit: true
       ethriaplotaddon.plotinfo.list: true
       ethriaplotaddon.plotcheck.use: true
+      ethriaplotaddon.plotborder.config: true
 
   # === SUPPORT-BERECHTIGUNGEN ===
   ethriaplotaddon.support:
@@ -48,6 +52,7 @@ permissions:
       ethriaplotaddon.count.reload: true
       ethriaplotaddon.plotinfo.view: true
       ethriaplotaddon.plotcheck.use: true
+      ethriaplotaddon.plotborder.config: true
 
   # === PLOT-ZUGRIFF ===
   ethriaplotaddon.count.own:
@@ -143,3 +148,7 @@ permissions:
   ethriaplotaddon.plotcheck.use:
     description: Darf Plot-Informationen einsehen und Owner-Status prüfen
     default: false
+
+  ethriaplotaddon.plotborder.config:
+    description: Darf die Plotborder-Konfiguration verwalten
+    default: op

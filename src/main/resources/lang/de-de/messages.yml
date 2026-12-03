@@ -3,6 +3,7 @@ messages:
   prefix: "<dark_gray>[<gold>PlotCount</gold>]<gray> » "
   prefix_plotinfo: "<dark_gray>[<gold>PlotInfo</gold>]<gray> » "
   prefix_plotcheck: "<dark_gray>[<gold>PlotCheck</gold>]<gray> » "
+  prefix_plotborder: "<dark_gray>[<gold>PlotBorder</gold>]<gray> » "
 
   # Allgemeine Nachrichten
   plugin_enabled: "Plugin wurde erfolgreich aktiviert!"
@@ -18,6 +19,38 @@ messages:
   convert_failed: "<red>Datenbankkonvertierung fehlgeschlagen: <error>"
   plotinfo_import_success: "<green>Plotinfo-Import <yellow><from> → <to><green>: <inserted> neu eingefügt, <skipped> bereits vorhanden übersprungen."
   plotcheck_import_success: "<green>Plotcheck-Import <yellow><from> → <to><green>: <inserted> neu, <updated> aktualisiert, <skipped> wegen neuerem oder gleichem Zielstand übersprungen."
+
+  # PlotBorder
+  border_admin_usage: "<red>Verwendung: /plotborder config border oder /plotborder config permission border"
+  border_database_error: "<red>Die Plotborder-Datenbank ist derzeit nicht verfügbar."
+  border_admin_title: "<dark_gray>Plotborder verwalten"
+  border_permission_title: "<dark_gray>Permission auswählen"
+  border_permission_admin_title: "<dark_gray>Border-Permissions verwalten"
+  border_permission_item_title: "<dark_gray>Permission-Item ändern"
+  border_block_picker_title: "<dark_gray>Block auswählen"
+  border_player_title: "<dark_gray>Plot-Rand ändern"
+  border_admin_added: "<green>Block wurde der Plotborder-Liste hinzugefügt."
+  border_admin_deleted: "<yellow>Block wurde aus der Plotborder-Liste gelöscht."
+  border_admin_item_lore:
+    - "<gray>Permission: <yellow><permission></yellow>"
+    - "<gray>Status: <once>"
+    - ""
+    - "<green>Linksklick: Permission bearbeiten"
+    - "<red>Shift-Rechtsklick: Block löschen"
+  border_once_yes: "<red>Einmalig"
+  border_once_no: "<green>Wiederverwendbar"
+  border_permission_none: "<yellow>Wähle mindestens eine Permission aus."
+  border_permission_admin_lore:
+    - "<aqua>Linksklick: Permission verschieben"
+    - "<green>Shift-Linkskick: Permission bearbeiten"
+    - "<yellow>Rechtsklick: Item in der Hand als Symbol setzen"
+    - "<red>Shift-Rechtsklick: Permission löschen"
+  border_permission_item_missing: "<red>Halte das gewünschte Symbol-Item in der Haupthand."
+  border_permission_item_changed: "<green>Symbol-Item für die Permission wurde geändert."
+  border_permission_invalid: "<red>Erlaubt sind konkrete plotborder.border.*-Permissions ohne Wildcard."
+  border_permission_saved: "<green>Permission gespeichert."
+  border_permission_deleted: "<yellow>Permission gelöscht."
+  border_item_lore: "<gray>Klicken, um diesen Plotrand zu setzen"
 
   # Plotinfo
   plotinfo_usage: "<red>Verwendung: <usage>"

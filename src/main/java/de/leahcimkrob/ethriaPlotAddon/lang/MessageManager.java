@@ -140,14 +140,15 @@ public class MessageManager {
     public String getMessage(String key) {
         String message = messagesConfig.getString("messages." + key, "<red>Message not found: " + key);
         if (key.equals("prefix") || key.equals("prefix_plotinfo")) return toLegacyString(miniMessage.deserialize(message));
+        if (key.equals("prefix_plotcheck") || key.equals("prefix_plotborder")) return toLegacyString(miniMessage.deserialize(message));
         message = addPrefix(key, message);
         return toLegacyString(miniMessage.deserialize(message));
     }
 
     public Component getComponent(String key) {
         // Spezialbehandlung für das prefix selbst
-        if (key.equals("prefix") || key.equals("prefix_plotinfo")) {
-            String prefixKey = key.equals("prefix_plotinfo") ? "prefix_plotinfo" : "prefix";
+        if (key.equals("prefix") || key.startsWith("prefix_plot")) {
+            String prefixKey = key;
             return miniMessage.deserialize(messagesConfig.getString("messages." + prefixKey,
                     "<dark_gray>[<gold>EthriaCount</gold>]<gray> » "));
         }
@@ -162,9 +163,13 @@ public class MessageManager {
         return messagesConfig.getString("messages." + key, "");
     }
 
+    public java.util.List<String> getRawMessageList(String key) {
+        return messagesConfig.getStringList("messages." + key);
+    }
+
     public String getMessage(String key, Map<String, String> replacements) {
         String message = messagesConfig.getString("messages." + key, "<red>Message not found: " + key);
-        if (key.equals("prefix") || key.equals("prefix_plotinfo")) return toLegacyString(miniMessage.deserialize(message, resolver(replacements)));
+        if (key.equals("prefix") || key.startsWith("prefix_plot")) return toLegacyString(miniMessage.deserialize(message, resolver(replacements)));
         message = addPrefix(key, message);
         return toLegacyString(miniMessage.deserialize(message, resolver(replacements)));
     }
@@ -179,8 +184,8 @@ public class MessageManager {
 
     public Component getComponent(String key, Map<String, String> replacements, boolean withPrefix) {
         // Spezialbehandlung für das prefix selbst
-        if (key.equals("prefix") || key.equals("prefix_plotinfo")) {
-            String prefixKey = key.equals("prefix_plotinfo") ? "prefix_plotinfo" : "prefix";
+        if (key.equals("prefix") || key.startsWith("prefix_plot")) {
+            String prefixKey = key;
             String prefix = messagesConfig.getString("messages." + prefixKey, "<dark_gray>[<gold>EthriaCount</gold>]<gray> » ");
             return miniMessage.deserialize(prefix, resolver(replacements));
         }
@@ -267,12 +272,15 @@ public class MessageManager {
         if (isSystemMessage(key)) return message;
         boolean plotCheck = key.startsWith("plotcheck_");
         boolean plotInfo = key.startsWith("plotinfo_");
-        String prefixKey = plotCheck ? "prefix_plotcheck" : plotInfo ? "prefix_plotinfo" : "prefix";
+        boolean plotBorder = key.startsWith("border_");
+        String prefixKey = plotCheck ? "prefix_plotcheck" : plotInfo ? "prefix_plotinfo" : plotBorder ? "prefix_plotborder" : "prefix";
         String fallbackPrefix = plotCheck
                 ? "<dark_gray>[<gold>PlotCheck</gold>]<gray> » "
                 : plotInfo
                     ? "<dark_gray>[<gold>PlotInfo</gold>]<gray> » "
-                    : "<dark_gray>[<gold>EthriaCount</gold>]<gray> » ";
+                    : plotBorder
+                        ? "<dark_gray>[<gold>PlotBorder</gold>]<gray> » "
+                        : "<dark_gray>[<gold>EthriaCount</gold>]<gray> » ";
         String prefix = messagesConfig.getString("messages." + prefixKey,
                 messagesConfig.getString("messages.prefix", fallbackPrefix));
         return prefix + message;

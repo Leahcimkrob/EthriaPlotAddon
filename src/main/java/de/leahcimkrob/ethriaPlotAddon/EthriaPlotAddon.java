@@ -1,22 +1,18 @@
 package de.leahcimkrob.ethriaPlotAddon;
 
-import com.plotsquared.core.plot.Plot;
 import de.leahcimkrob.ethriaPlotAddon.commands.SubcommandManager;
+import de.leahcimkrob.ethriaPlotAddon.commands.plotborder.PlotBorderTabCompleter;
 import de.leahcimkrob.ethriaPlotAddon.config.ConfigManager;
 import de.leahcimkrob.ethriaPlotAddon.config.BookConfigManager;
 import de.leahcimkrob.ethriaPlotAddon.database.DatabaseManager;
 import de.leahcimkrob.ethriaPlotAddon.database.PlotCheckDatabase;
-import de.leahcimkrob.ethriaPlotAddon.integration.PlotSquaredIntegration;
+import de.leahcimkrob.ethriaPlotAddon.database.PlotBorderDatabase;
 import de.leahcimkrob.ethriaPlotAddon.lang.MessageManager;
 import de.leahcimkrob.ethriaPlotAddon.util.DebugLogger;
-import de.leahcimkrob.ethriaPlotAddon.util.EntityCounter;
-import de.leahcimkrob.ethriaPlotAddon.util.EntityGroupManager;
-import de.leahcimkrob.ethriaPlotAddon.util.PermissionManager;
 import de.leahcimkrob.ethriaPlotAddon.util.PlotCountTabCompleter;
 import de.leahcimkrob.ethriaPlotAddon.util.TitleUpdateManager;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -25,9 +21,6 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -40,6 +33,7 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
     private TitleUpdateManager titleUpdateManager;
     private DatabaseManager databaseManager;
     private PlotCheckDatabase plotCheckDatabase;
+    private PlotBorderDatabase plotBorderDatabase;
 
     @Override
     public void onEnable() {
@@ -65,6 +59,15 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
             plotCheckDatabase.initialize();
         } catch (Exception exception) {
             getLogger().severe("PlotCheck-Datenbank konnte nicht initialisiert werden: " + exception.getMessage());
+            exception.printStackTrace();
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        plotBorderDatabase = new PlotBorderDatabase(this);
+        try {
+            plotBorderDatabase.initialize();
+        } catch (Exception exception) {
+            getLogger().severe("PlotBorder-Datenbank konnte nicht initialisiert werden: " + exception.getMessage());
             exception.printStackTrace();
             getServer().getPluginManager().disablePlugin(this);
             return;
@@ -108,6 +111,7 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
 
         // Registriere Tab-Completer für Hauptbefehl
         Objects.requireNonNull(this.getCommand("plotaddon")).setTabCompleter(new PlotCountTabCompleter(messageManager, configManager));
+        Objects.requireNonNull(this.getCommand("plotborder")).setTabCompleter(new PlotBorderTabCompleter());
 
         getLogger().info(messageManager.getMessage("plotsquared_found"));
         getLogger().info(messageManager.getMessage("plugin_enabled"));
@@ -119,6 +123,7 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
             databaseManager.close();
         }
         if (plotCheckDatabase != null) plotCheckDatabase.close();
+        if (plotBorderDatabase != null) plotBorderDatabase.close();
         // Cleanup Title Update Manager
         if (titleUpdateManager != null) {
             titleUpdateManager.shutdown();
@@ -147,7 +152,7 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
         // Accept main command, plugin.yml alias, and dynamic aliases
         String commandName = command.getName().toLowerCase();
 
-        if (!commandName.equals("plotaddon") && !commandName.equals("plotcount") &&
+        if (!commandName.equals("plotaddon") && !commandName.equals("plotcount") && !commandName.equals("plotborder") && !commandName.equals("rand") &&
             !configManager.hasAlias(commandName)) {
             return false;
         }
@@ -159,6 +164,13 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
         }
 
         Player player = (Player) sender;
+
+        if (commandName.equals("plotborder") || commandName.equals("rand")) {
+            if (args.length == 0) {
+                return subcommandManager.executeSubcommand("plotborder", player, new String[]{"border"});
+            }
+            return subcommandManager.executeSubcommand("plotborder", player, args);
+        }
 
         // Handle built-in alias usage: /plotcount <entity> becomes /plotaddon count <entity>
         if (commandName.equals("plotcount")) {
@@ -227,19 +239,25 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
                 @Override
                 public boolean execute(org.bukkit.command.CommandSender sender, String commandLabel, String[] args) {
                     // Redirect to plotaddon with the target subcommand
-                    String[] newArgs = new String[args.length + 1];
-                    newArgs[0] = targetSubcommand;
-                    System.arraycopy(args, 0, newArgs, 1, args.length);
+                    String[] targetArgs = targetSubcommand.trim().split("\\s+");
+                    String[] newArgs = new String[targetArgs.length + args.length];
+                    System.arraycopy(targetArgs, 0, newArgs, 0, targetArgs.length);
+                    System.arraycopy(args, 0, newArgs, targetArgs.length, args.length);
 
                     return onCommand(sender, getCommand("plotaddon"), "plotaddon", newArgs);
                 }
 
                 @Override
                 public java.util.List<String> tabComplete(org.bukkit.command.CommandSender sender, String commandLabel, String[] args) {
+                    String[] targetArgs = targetSubcommand.trim().split("\\s+");
+                    if (targetArgs[0].equalsIgnoreCase("plotborder")) {
+                        if (targetArgs.length > 1) return java.util.List.of();
+                        return new PlotBorderTabCompleter().onTabComplete(sender, getCommand("plotborder"), commandLabel, args);
+                    }
                     // Delegate to our TabCompleter with modified args
-                    String[] newArgs = new String[args.length + 1];
-                    newArgs[0] = targetSubcommand;
-                    System.arraycopy(args, 0, newArgs, 1, args.length);
+                    String[] newArgs = new String[targetArgs.length + args.length];
+                    System.arraycopy(targetArgs, 0, newArgs, 0, targetArgs.length);
+                    System.arraycopy(args, 0, newArgs, targetArgs.length, args.length);
 
                     PlotCountTabCompleter tabCompleter = new PlotCountTabCompleter(messageManager, configManager);
                     return tabCompleter.onTabComplete(sender, getCommand("plotaddon"), "plotaddon", newArgs);
@@ -273,6 +291,8 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
     }
 
     public PlotCheckDatabase getPlotCheckDatabase() { return plotCheckDatabase; }
+
+    public PlotBorderDatabase getPlotBorderDatabase() { return plotBorderDatabase; }
 
     public MessageManager getMessageManager() {
         return messageManager;

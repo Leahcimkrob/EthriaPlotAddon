@@ -1,0 +1,17 @@
+# PlotBorder database configuration.
+# MySQL shares the border list globally when every server uses the same database.
+# SQLite stores the border list locally on this server installation.
+type: sqlite
+
+sqlite:
+  file: database/plotborder.db
+
+mysql:
+  host: localhost
+  port: 3306
+  database: global_ethriaaddon_plotborder
+  username: minecraft
+  password: password
+  useSSL: false
+
+

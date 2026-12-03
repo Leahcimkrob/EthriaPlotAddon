@@ -1,0 +1,88 @@
+# GUI layout and button appearance. Slots are zero-based Bukkit inventory slots.
+# Button types: material, player-head, minecart.
+# item-id is a numeric CustomModelData value applied to the configured material.
+
+# HeadDatabase head example: https://minecraft-heads.com/custom-heads/heads-database
+#   material: PLAYER_HEAD
+#   head-database-id: "xxxxx" (e.g. "75167")
+#   fallback-material: REDSTONE
+# Custom model example:
+# button:
+#   back:
+#     slot: 49
+#     material: PAPER
+#     item-id: 4300208
+#     fallback-material: ARROW
+
+overview:
+  rows: 6
+
+button: #immer in der 6. Zeile
+  previous:
+    slot: 45
+    material: PLAYER_HEAD
+    head-database-id: '94736'
+    fallback-material: ARROW
+    item-id: ''
+  back:
+    slot: 49
+    material: PLAYER_HEAD
+    head-database-id: '94681'
+    fallback-material: ARROW
+    item-id: ''
+  close:
+    slot: 49
+    material: PLAYER_HEAD
+    head-database-id: '34744'
+    fallback-material: BARRIER
+    item-id: ''
+  next-page:
+    slot: 53
+    material: PLAYER_HEAD
+    head-database-id: '94735'
+    fallback-material: ARROW
+    item-id: ''
+  search:
+    slot: 47
+    material: PLAYER_HEAD
+    head-database-id: '41208'
+    fallback-material: SPYGLASS
+    item-id: ''
+  add-block:
+    slot: 51
+    material: PLAYER_HEAD
+    head-database-id: '10209'
+    fallback-material: GREEN_WOOL
+    item-id: ''
+  add-permission:
+    slot: 51
+    material: PLAYER_HEAD
+    head-database-id: '10209'
+    fallback-material: GREEN_WOOL
+    item-id: ''
+
+permission:
+  rows: 6
+  title-message: border_permission_title
+  entries:
+    material: NAME_TAG
+    selected-material: GREEN_WOOL
+    name-selected: "<green><permission></green>"
+    name-unselected: "<yellow><permission></yellow>"
+    lore-selected: "<green>Ausgewählt"
+    lore-unselected: "<red>Nicht ausgewählt"
+
+# Detail uses Back in the last row; the overview uses Close.
+item-change:
+  rows: 4
+  item-slot: 13
+  filler-material: RED_STAINED_GLASS_PANE
+
+filler:
+  type: material
+  material: GRAY_STAINED_GLASS_PANE
+# Height of the multiline description field in the text editor (1-512 pixels).
+text-editor:
+  name-width: 300
+  message-width: 300
+  message-height: 120
