@@ -2,7 +2,9 @@ package de.leahcimkrob.ethriaPlotAddon.commands;
 
 import de.leahcimkrob.ethriaPlotAddon.EthriaPlotAddon;
 import de.leahcimkrob.ethriaPlotAddon.commands.plotborder.PlotBorderCommand;
+import de.leahcimkrob.ethriaPlotAddon.commands.plotborder.PlotBorderTranslationsCommand;
 import org.bukkit.entity.Player;
+import org.bukkit.command.CommandSender;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -39,6 +41,7 @@ public class SubcommandManager {
         // Reload-Command
         registerSubcommand("reload", new ReloadCommand(plugin));
         registerSubcommand("server", new ServerNameCommand(plugin));
+        registerSubcommand("bordertranslations", new PlotBorderTranslationsCommand(plugin));
 
         // Datenbankkonvertierung
         registerSubcommand("convert", new ConvertCommand(plugin));
@@ -58,6 +61,10 @@ public class SubcommandManager {
 
     public void reloadAddonConfigs() {
         if (plotBorderCommand != null) plotBorderCommand.reloadAddonConfigs();
+    }
+
+    public void reloadPlotBorderTranslationsCache() {
+        if (plotBorderCommand != null) plotBorderCommand.reloadTranslationsCache();
     }
 
     /**
@@ -89,6 +96,16 @@ public class SubcommandManager {
 
         // Führe Subcommand aus
         return executor.execute(player, args);
+    }
+
+    public boolean executeSubcommand(String name, CommandSender sender, String[] args) {
+        SubcommandExecutor executor = subcommands.get(name.toLowerCase());
+        if (executor == null) return false;
+        if (!executor.hasPermission(sender)) {
+            sender.sendMessage(plugin.getMessageManager().getMessage("no_permission"));
+            return true;
+        }
+        return executor.execute(sender, args);
     }
 
     /**

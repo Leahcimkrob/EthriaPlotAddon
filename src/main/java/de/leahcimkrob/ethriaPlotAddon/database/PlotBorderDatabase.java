@@ -11,6 +11,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -76,7 +77,63 @@ public final class PlotBorderDatabase implements AutoCloseable {
                     + "display_item " + (mysql ? "LONGTEXT" : "TEXT") + ","
                     + "sort_order INTEGER NOT NULL DEFAULT 0"
                     + ")" + (mysql ? " ENGINE=InnoDB" : ""));
+            statement.execute("CREATE TABLE IF NOT EXISTS plotborder_translations ("
+                    + "translation_key " + (mysql ? "VARCHAR(255)" : "TEXT") + " PRIMARY KEY,"
+                    + "german_name " + (mysql ? "VARCHAR(512)" : "TEXT") + " NOT NULL"
+                    + ")" + (mysql ? " ENGINE=InnoDB" : ""));
         }
+    }
+
+    public synchronized void replaceTranslations(java.util.Map<String, String> translations) throws SQLException {
+        ensureOpen();
+        boolean previousAutoCommit = connection.getAutoCommit();
+        connection.setAutoCommit(false);
+        try (Statement delete = connection.createStatement()) {
+            delete.executeUpdate("DELETE FROM plotborder_translations");
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO plotborder_translations(translation_key, german_name) VALUES(?,?)")) {
+                for (var entry : translations.entrySet()) {
+                    insert.setString(1, entry.getKey());
+                    insert.setString(2, entry.getValue());
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+            }
+            connection.commit();
+        } catch (SQLException exception) {
+            connection.rollback();
+            throw exception;
+        } finally {
+            connection.setAutoCommit(previousAutoCommit);
+        }
+    }
+
+    public synchronized java.util.Map<String, String> getTranslations() throws SQLException {
+        ensureOpen();
+        java.util.Map<String, String> translations = new java.util.HashMap<>();
+        try (Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery("SELECT translation_key, german_name FROM plotborder_translations")) {
+            while (rows.next()) {
+                String key = rows.getString("translation_key");
+                if (!key.equals("__minecraft_version__")) translations.put(key, rows.getString("german_name"));
+            }
+        }
+        return translations;
+    }
+
+    public synchronized String getTranslationVersion() throws SQLException {
+        ensureOpen();
+        try (Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery(
+                     "SELECT german_name FROM plotborder_translations WHERE translation_key = '__minecraft_version__'")) {
+            return rows.next() ? rows.getString(1) : null;
+        }
+    }
+
+    public synchronized void replaceTranslations(java.util.Map<String, String> translations, String version) throws SQLException {
+        java.util.Map<String, String> versioned = new java.util.HashMap<>(translations);
+        versioned.put("__minecraft_version__", version);
+        replaceTranslations(versioned);
     }
 
     public synchronized void addBorder(String blockName, String permission, boolean once) throws SQLException {

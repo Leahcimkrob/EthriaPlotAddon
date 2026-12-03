@@ -23,6 +23,15 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Set;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.logging.Level;
 
 public class EthriaPlotAddon extends JavaPlugin implements Listener {
     private ConfigManager configManager;
@@ -72,6 +81,12 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        refreshPlotBorderTranslations(result -> {
+            reloadPlotBorderTranslationsCache();
+            if (result.success()) getLogger().info("Minecraft German translation cache updated: "
+                    + result.count() + " names for " + result.version() + ".");
+            else getLogger().warning("Could not refresh Minecraft German translations: " + result.message());
+        });
         getServer().getPluginManager().registerEvents(this, this);
 
         // Initialisiere Message Manager mit der konfigurierten Sprache
@@ -117,6 +132,10 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
         getLogger().info(messageManager.getMessage("plugin_enabled"));
     }
 
+    public void reloadPlotBorderTranslationsCache() {
+        if (subcommandManager != null) subcommandManager.reloadPlotBorderTranslationsCache();
+    }
+
     @Override
     public void onDisable() {
         if (databaseManager != null) {
@@ -155,6 +174,11 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
         if (!commandName.equals("plotaddon") && !commandName.equals("plotcount") && !commandName.equals("plotborder") && !commandName.equals("rand") &&
             !configManager.hasAlias(commandName)) {
             return false;
+        }
+
+        if ((commandName.equals("plotborder") || commandName.equals("rand"))
+                && args.length > 0 && args[0].equalsIgnoreCase("translations")) {
+            return subcommandManager.executeSubcommand("bordertranslations", sender, Arrays.copyOfRange(args, 1, args.length));
         }
 
         // Check if sender is player
@@ -202,6 +226,75 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
             return subcommandManager.executeSubcommand("help", player, new String[0]);
         }
     }
+
+    public void refreshPlotBorderTranslations(Consumer<TranslationRefreshResult> callback) {
+        refreshPlotBorderTranslations(false, callback);
+    }
+
+    public void refreshPlotBorderTranslations(boolean force, Consumer<TranslationRefreshResult> callback) {
+        String version = getServer().getMinecraftVersion();
+        try {
+            if (!force) {
+            if (version.equals(plotBorderDatabase.getTranslationVersion())) {
+                callback.accept(new TranslationRefreshResult(true, plotBorderDatabase.getTranslations().size(), version, "Cache ist aktuell"));
+                return;
+            }
+            }
+        } catch (Exception exception) {
+            getLogger().log(Level.FINE, "Could not inspect cached translation version", exception);
+        }
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+                String manifest = httpGet(client, "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
+                com.google.gson.JsonObject manifestJson = com.google.gson.JsonParser.parseString(manifest).getAsJsonObject();
+                String versionUrl = null;
+                for (com.google.gson.JsonElement element : manifestJson.getAsJsonArray("versions")) {
+                    com.google.gson.JsonObject entry = element.getAsJsonObject();
+                    if (version.equals(entry.get("id").getAsString())) {
+                        versionUrl = entry.get("url").getAsString();
+                        break;
+                    }
+                }
+                if (versionUrl == null) throw new IllegalStateException("Minecraft-Version " + version + " fehlt im Mojang-Manifest");
+                com.google.gson.JsonObject versionJson = com.google.gson.JsonParser.parseString(httpGet(client, versionUrl)).getAsJsonObject();
+                String assetIndexUrl = versionJson.getAsJsonObject("assetIndex").get("url").getAsString();
+                com.google.gson.JsonObject assetIndex = com.google.gson.JsonParser.parseString(httpGet(client, assetIndexUrl)).getAsJsonObject();
+                com.google.gson.JsonObject languageAsset = assetIndex.getAsJsonObject("objects").getAsJsonObject("minecraft/lang/de_de.json");
+                if (languageAsset == null) throw new IllegalStateException("de_de.json fehlt im Minecraft-Asset-Index");
+                String hash = languageAsset.get("hash").getAsString();
+                String languageUrl = "https://resources.download.minecraft.net/" + hash.substring(0, 2) + "/" + hash;
+                String languageJson = httpGet(client, languageUrl);
+                Map<String, String> translations = new HashMap<>();
+                com.google.gson.JsonObject language = com.google.gson.JsonParser.parseString(languageJson).getAsJsonObject();
+                language.entrySet().forEach(translation -> {
+                    if ((translation.getKey().startsWith("block.minecraft.") || translation.getKey().startsWith("item.minecraft."))
+                            && translation.getValue().isJsonPrimitive()) {
+                        translations.put(translation.getKey(), translation.getValue().getAsString());
+                    }
+                });
+                if (translations.isEmpty()) throw new IllegalStateException("de_de.json enthält keine Block- oder Itemnamen");
+                plotBorderDatabase.replaceTranslations(translations, version);
+                TranslationRefreshResult result = new TranslationRefreshResult(true, translations.size(), version, "");
+                getServer().getScheduler().runTask(this, () -> callback.accept(result));
+            } catch (Exception exception) {
+                getLogger().log(Level.WARNING, "Minecraft German translations could not be refreshed", exception);
+                TranslationRefreshResult result = new TranslationRefreshResult(false, 0, version, exception.getMessage());
+                getServer().getScheduler().runTask(this, () -> callback.accept(result));
+            }
+        });
+    }
+
+    private String httpGet(HttpClient client, String url) throws Exception {
+        HttpResponse<String> response = client.send(HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new java.io.IOException("HTTP " + response.statusCode() + " for " + url);
+        }
+        return response.body();
+    }
+
+    public record TranslationRefreshResult(boolean success, int count, String version, String message) { }
 
     /**
      * Lädt die Konfiguration neu (für ReloadCommand)

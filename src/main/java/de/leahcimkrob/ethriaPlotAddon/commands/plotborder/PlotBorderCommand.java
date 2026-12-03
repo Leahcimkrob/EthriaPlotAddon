@@ -59,6 +59,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private final Map<UUID, Integer> blockPickerPages = new HashMap<>();
     private final Map<UUID, Long> editingBorderIds = new HashMap<>();
     private final Map<UUID, String> blockSearchTerms = new HashMap<>();
+    private Map<String, String> germanTranslations = Map.of();
     private final Map<UUID, Long> editingPermissionIds = new HashMap<>();
     private final Map<UUID, Material> permissionMenuMaterials = new HashMap<>();
     private final Map<UUID, String> selectedPermissions = new HashMap<>();
@@ -74,6 +75,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         this.permissionKey = new NamespacedKey(plugin, "plotborder_permission");
         loadGui();
         this.blockList = new PlotBorderBlockList(plugin);
+        reloadGermanTranslations();
         this.overviewGui = createOverviewGui();
         this.permissionConfigGui = createPermissionConfigGui();
         Bukkit.getPluginManager().registerEvents(this, plugin);
@@ -84,6 +86,20 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         blockList = new PlotBorderBlockList(plugin);
         overviewGui = createOverviewGui();
         permissionConfigGui = createPermissionConfigGui();
+        reloadGermanTranslations();
+    }
+
+    private void reloadGermanTranslations() {
+        try {
+            germanTranslations = plugin.getPlotBorderDatabase().getTranslations();
+        } catch (SQLException exception) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "Could not load cached Minecraft translations", exception);
+            germanTranslations = Map.of();
+        }
+    }
+
+    public void reloadTranslationsCache() {
+        reloadGermanTranslations();
     }
 
     private PlotBorderOverviewGui createOverviewGui() {
@@ -568,6 +584,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     }
 
     private void openBlockPicker(Player player, int page) {
+        reloadGermanTranslations();
         int rows = clamp(gui.getInt("block-picker.rows", 6), 2, 6);
         Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_block_picker_title"));
         java.util.LinkedHashSet<Material> allowedBlocks = java.util.Arrays.stream(Material.values())
@@ -620,17 +637,29 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private boolean matchesBlockSearch(Player player, Material material) {
         String query = blockSearchTerms.getOrDefault(player.getUniqueId(), "").strip().toLowerCase(Locale.ROOT);
         if (query.isEmpty()) return true;
-        return localizedMaterialName(material, player).toLowerCase(Locale.ROOT).contains(query)
-                || germanMaterialName(material).toLowerCase(Locale.ROOT).contains(query)
-                || material.getKey().toString().toLowerCase(Locale.ROOT).contains(query)
-                || pretty(material).toLowerCase(Locale.ROOT).contains(query);
+        return searchableMaterialName(germanMaterialName(material), query)
+                || searchableMaterialName(material.getKey().toString(), query)
+                || searchableMaterialName(pretty(material), query)
+                || searchableMaterialName(localizedMaterialName(material, player), query);
+    }
+
+    private boolean searchableMaterialName(String name, String query) {
+        String normalized = normalizeSearchText(name);
+        return normalized.contains(normalizeSearchText(query));
+    }
+
+    private String normalizeSearchText(String value) {
+        return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{Alnum}]", "");
     }
 
     private void openBlockSearchDialog(Player player) {
         Dialog dialog = Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Plotborder-Blöcke suchen"))
                         .inputs(List.of(DialogInput.text("query", 300, Component.text("Name oder Teil des Namens"),
-                                true, blockSearchTerms.getOrDefault(player.getUniqueId(), ""), 64,
+                                true, blockSearchTerms.getOrDefault(player.getUniqueId(), ""), 256,
                                 TextDialogInput.MultilineOptions.create(null, 40))))
                         .canCloseWithEscape(true)
                         .build())
@@ -656,74 +685,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     }
 
     private String germanMaterialName(Material material) {
-        String key = material.name().toLowerCase(Locale.ROOT);
-        String special = switch (key) {
-            case "water" -> "Wasser";
-            case "lava" -> "Lava";
-            case "air" -> "Luft";
-            case "powder_snow" -> "Pulverschnee";
-            case "stone" -> "Stein";
-            case "cobblestone" -> "Bruchstein";
-            case "dirt" -> "Erde";
-            case "grass_block" -> "Grasblock";
-            case "oak_planks" -> "Eichenholzbretter";
-            case "oak_log" -> "Eichenstamm";
-            case "glass" -> "Glas";
-            case "sand" -> "Sand";
-            case "gravel" -> "Kies";
-            case "bricks" -> "Ziegelsteine";
-            case "snow_block" -> "Schneeblock";
-            case "packed_ice" -> "Packeis";
-            case "ice" -> "Eis";
-            case "obsidian" -> "Obsidian";
-            case "bedrock" -> "Grundgestein";
-            default -> null;
-        };
-        if (special != null) return special;
-        return java.util.Arrays.stream(key.split("_"))
-                .map(this::translateGermanMaterialWord)
-                .collect(java.util.stream.Collectors.joining(" "));
-    }
-
-    private String translateGermanMaterialWord(String word) {
-        return switch (word) {
-            case "oak" -> "eichen";
-            case "spruce" -> "fichten";
-            case "birch" -> "birken";
-            case "jungle" -> "tropen";
-            case "acacia" -> "akazien";
-            case "dark" -> "dunkle";
-            case "mangrove" -> "mangroven";
-            case "cherry" -> "kirsch";
-            case "bamboo" -> "bambus";
-            case "crimson" -> "karmesin";
-            case "warped" -> "wirr";
-            case "planks" -> "holzbretter";
-            case "stairs" -> "treppe";
-            case "slab" -> "stufe";
-            case "stone" -> "stein";
-            case "brick", "bricks" -> "ziegel";
-            case "sandstone" -> "sandstein";
-            case "polished" -> "poliert";
-            case "blackstone" -> "schwarzstein";
-            case "copper" -> "kupfer";
-            case "iron" -> "eisen";
-            case "gold" -> "gold";
-            case "diamond" -> "diamant";
-            case "emerald" -> "smaragd";
-            case "netherite" -> "netherit";
-            case "block" -> "block";
-            case "concrete" -> "beton";
-            case "terracotta" -> "terracotta";
-            case "wool" -> "wolle";
-            case "red" -> "rot";
-            case "blue" -> "blau";
-            case "green" -> "grün";
-            case "white" -> "weiß";
-            case "black" -> "schwarz";
-            case "yellow" -> "gelb";
-            default -> word;
-        };
+        return germanTranslations.getOrDefault(material.translationKey(), "");
     }
 
     @EventHandler

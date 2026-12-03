@@ -39,6 +39,7 @@ permissions:
       ethriaplotaddon.plotinfo.list: true
       ethriaplotaddon.plotcheck.use: true
       ethriaplotaddon.plotborder.config: true
+      ethriaplotaddon.admin.bordertranslations: true
 
   # === SUPPORT-BERECHTIGUNGEN ===
   ethriaplotaddon.support:
@@ -74,6 +75,10 @@ permissions:
 
   ethriaplotaddon.admin.databaseimport:
     description: Darf Plotinfo- und Plotcheck-Datenbanken zusammenführen
+    default: op
+
+  ethriaplotaddon.admin.bordertranslations:
+    description: Darf die deutschen Minecraft-Blocknamen aktualisieren
     default: op
 
   ethriaplotaddon.plotinfo.view:

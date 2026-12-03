@@ -1,6 +1,7 @@
 package de.leahcimkrob.ethriaPlotAddon.commands;
 
 import org.bukkit.entity.Player;
+import org.bukkit.command.CommandSender;
 
 /**
  * Interface für alle Subcommand-Executoren
@@ -14,6 +15,10 @@ public interface SubcommandExecutor {
      * @return true wenn der Befehl erfolgreich verarbeitet wurde
      */
     boolean execute(Player player, String[] args);
+
+    default boolean execute(CommandSender sender, String[] args) {
+        return sender instanceof Player player && execute(player, args);
+    }
     
     /**
      * Prüft ob der Spieler berechtigt ist, dieses Subcommand zu verwenden
@@ -21,6 +26,10 @@ public interface SubcommandExecutor {
      * @return true wenn berechtigt
      */
     boolean hasPermission(Player player);
+
+    default boolean hasPermission(CommandSender sender) {
+        return sender instanceof Player player && hasPermission(player);
+    }
     
     /**
      * Gibt die Beschreibung des Subcommands zurück
