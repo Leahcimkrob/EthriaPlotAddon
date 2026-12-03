@@ -210,6 +210,7 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
         configManager.reloadConfig();
         messageManager.setLanguage(configManager.getLanguage());
         bookConfigManager.setLanguage(configManager.getLanguage());
+        if (subcommandManager != null) subcommandManager.reloadAddonConfigs();
 
         // Re-register aliases after config reload
         registerCommandAliases();
@@ -238,11 +239,21 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
             org.bukkit.command.Command aliasCommand = new org.bukkit.command.Command(alias) {
                 @Override
                 public boolean execute(org.bukkit.command.CommandSender sender, String commandLabel, String[] args) {
-                    // Redirect to plotaddon with the target subcommand
                     String[] targetArgs = targetSubcommand.trim().split("\\s+");
                     String[] newArgs = new String[targetArgs.length + args.length];
                     System.arraycopy(targetArgs, 0, newArgs, 0, targetArgs.length);
                     System.arraycopy(args, 0, newArgs, targetArgs.length, args.length);
+
+                    // Multi-word targets such as "plotborder border" name a
+                    // registered subcommand followed by its arguments.
+                    if (targetArgs.length > 1 && subcommandManager.hasSubcommand(targetArgs[0])) {
+                        if (!(sender instanceof Player player)) {
+                            sender.sendMessage(messageManager.getMessage("player_only"));
+                            return true;
+                        }
+                        return subcommandManager.executeSubcommand(targetArgs[0], player,
+                                Arrays.copyOfRange(newArgs, 1, newArgs.length));
+                    }
 
                     return onCommand(sender, getCommand("plotaddon"), "plotaddon", newArgs);
                 }

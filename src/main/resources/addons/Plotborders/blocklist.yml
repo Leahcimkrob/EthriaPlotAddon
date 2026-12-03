@@ -1,0 +1,65 @@
+# Plotborder block picker and PlotSquared pattern catalog.
+# Copied to plugins/EthriaPlotAddon/addons/Plotborders/blocklist.yml on first startup.
+# Material names may be written as STONE or minecraft:stone, without quotes.
+# Material reference: https://hub.spigotmc.org/javadocs/spigot/org/bukkit/Material.html
+# Use \* for a wildcard (* = any number of characters, ? = one character).
+# Prefix item tags with \# (for example, \#doors); the backslash is YAML
+# escaping and is not part of the rule value.
+# Vanilla Java item tag reference: https://minecraft.wiki/w/Item_tag_(Java_Edition)
+#
+# patterns: PlotSquared pattern IDs and the picker icon material for each ID.
+# Pattern blocks always appear in the add-block picker, including non-solid
+# components such as water, lava, powder snow, and air. Keep these IDs aligned
+# with the PlotSquared patterns available on your server.
+patterns:
+  water: water_bucket
+  powder_snow: powder_snow_bucket
+  lava: lava_bucket
+  air: bucket
+
+# allowed: extra materials to offer even if they are normally non-solid or
+# excluded by the built-in safety filter. Explicit blocked entries still win.
+# Supports material names, wildcards, or item tags such as \#doors.
+allowed: []
+
+# blocked: materials never offered. These entries have highest priority,
+# including over patterns and allowed. Use \#tag for a Vanilla item tag,
+# an exact Material name, or a wildcard family such as *_DOOR (written \*_DOOR).
+# Backslashes only escape YAML characters; they are not part of rule values.
+# Item tags follow the server's Minecraft version, so new tag members are
+# handled automatically.
+blocked:
+  - \#doors
+  - \#trapdoors
+  - \#fences
+  - \#fence_gates
+  - \#signs
+  - \#hanging_signs
+  - \#banners
+  - \#beds
+  - \#walls
+  - \#corals
+  - \#coral_plants
+  - \#anvil
+  - \#pressure_plates
+  - \*_CHAIN
+  - \*_LANTERN
+  - DAYLIGHT_DETECTOR
+  - BAMBOO
+  - BAMBOO_SAPLING
+  - \*_SHELF
+  - CONDUIT
+  - SNIFFER_EGG
+  - STRUCTURE_BLOCK
+  - STRUCTURE_VOID
+  - JIGSAW
+  - \*SULFUR_SPIKE\*
+  - \*_ROD
+  - SMALL_AMETHYST_BUD
+  - MEDIUM_AMETHYST_BUD
+  - LARGE_AMETHYST_BUD
+  - AMETHYST_CLUSTER
+  - \*COMMAND_BLOCK\*
+  - TEST_BLOCK
+  - TEST_INSTANCE_BLOCK
+  - BELL

@@ -39,13 +39,6 @@ plotborder:
     - plotborder.wall.Verwaltung
     - plotborder.wall.Once
 
-# PlotSquared-Pattern für Plotborder und -wall
-pattern:
-  water: water_bucket
-  powder_snow: powder_snow_bucket
-  lava: lava_bucket
-  air: bucket
-
 # Erweiterte Einstellungen
 settings:
   # Sollen unsichtbare Entities (z.B. unsichtbare Rüstungsständer) gezählt werden?

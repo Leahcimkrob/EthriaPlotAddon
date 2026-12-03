@@ -111,8 +111,12 @@ public final class PlotBorderDatabase implements AutoCloseable {
     public synchronized List<BorderEntry> getBorders() throws SQLException {
         ensureOpen();
         List<BorderEntry> result = new ArrayList<>();
+        String query = "SELECT b.id, b.blockname, b.permission, b.once "
+                + "FROM plotborder_border b "
+                + "LEFT JOIN plotborder_permissions p ON p.permission = b.permission "
+                + "ORDER BY COALESCE(p.sort_order, 2147483647) ASC, b.blockname COLLATE NOCASE ASC, b.id ASC";
         try (Statement statement = connection.createStatement();
-             ResultSet rows = statement.executeQuery("SELECT id, blockname, permission, once FROM plotborder_border ORDER BY once ASC, blockname COLLATE NOCASE ASC")) {
+             ResultSet rows = statement.executeQuery(query)) {
             while (rows.next()) {
                 result.add(new BorderEntry(rows.getLong("id"), rows.getString("blockname"),
                         rows.getString("permission"), rows.getBoolean("once")));

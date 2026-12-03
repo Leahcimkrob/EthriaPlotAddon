@@ -4,6 +4,10 @@ import de.leahcimkrob.ethriaPlotAddon.EthriaPlotAddon;
 import de.leahcimkrob.ethriaPlotAddon.commands.SubcommandExecutor;
 import de.leahcimkrob.ethriaPlotAddon.database.PlotBorderDatabase.BorderEntry;
 import de.leahcimkrob.ethriaPlotAddon.database.PlotBorderDatabase.PermissionEntry;
+import de.leahcimkrob.ethriaPlotAddon.config.PlotBorderBlockList;
+import de.leahcimkrob.ethriaPlotAddon.gui.plotborder.PlotBorderOverviewGui;
+import de.leahcimkrob.ethriaPlotAddon.gui.plotborder.PlotBorderPermissionConfigGui;
+import de.leahcimkrob.ethriaPlotAddon.gui.shared.ItemSwapGui;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import io.papermc.paper.dialog.Dialog;
@@ -26,7 +30,6 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -34,7 +37,6 @@ import org.bukkit.persistence.PersistentDataType;
 import java.io.File;
 import java.sql.SQLException;
 import java.util.Base64;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -46,9 +48,13 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private static final String PERMISSION = "ethriaplotaddon.plotborder.config";
     private static final MiniMessage MINI = MiniMessage.miniMessage();
     private final EthriaPlotAddon plugin;
+    private final ItemSwapGui itemSwapGui;
     private final NamespacedKey actionKey;
     private final NamespacedKey materialKey;
     private final NamespacedKey permissionKey;
+    private PlotBorderOverviewGui overviewGui;
+    private PlotBorderPermissionConfigGui permissionConfigGui;
+    private PlotBorderBlockList blockList;
     private final Map<UUID, Material> selectedMaterials = new HashMap<>();
     private final Map<UUID, Integer> blockPickerPages = new HashMap<>();
     private final Map<UUID, Long> editingBorderIds = new HashMap<>();
@@ -62,21 +68,42 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
 
     public PlotBorderCommand(EthriaPlotAddon plugin) {
         this.plugin = plugin;
+        this.itemSwapGui = new ItemSwapGui(plugin);
         this.actionKey = new NamespacedKey(plugin, "plotborder_action");
         this.materialKey = new NamespacedKey(plugin, "plotborder_material");
         this.permissionKey = new NamespacedKey(plugin, "plotborder_permission");
         loadGui();
+        this.blockList = new PlotBorderBlockList(plugin);
+        this.overviewGui = createOverviewGui();
+        this.permissionConfigGui = createPermissionConfigGui();
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
+    public void reloadAddonConfigs() {
+        loadGui();
+        blockList = new PlotBorderBlockList(plugin);
+        overviewGui = createOverviewGui();
+        permissionConfigGui = createPermissionConfigGui();
+    }
+
+    private PlotBorderOverviewGui createOverviewGui() {
+        return new PlotBorderOverviewGui(plugin, gui, blockList, actionKey, materialKey,
+                this::createConfiguredButton);
+    }
+
+    private PlotBorderPermissionConfigGui createPermissionConfigGui() {
+        return new PlotBorderPermissionConfigGui(plugin, gui, actionKey, permissionKey,
+                materialKey, this::createConfiguredButton, this::deserializeDisplayItem);
+    }
+
     private void loadGui() {
-        File file = new File(plugin.getDataFolder(), "GUIs/plotborderGUI.yml");
+        File file = new File(plugin.getDataFolder(), "addons/Plotborders/plotborderGUI.yml");
         if (!file.exists()) {
             file.getParentFile().mkdirs();
-            plugin.saveResource("GUIs/plotborderGUI.yml", false);
+            plugin.saveResource("addons/Plotborders/plotborderGUI.yml", false);
         }
         gui = YamlConfiguration.loadConfiguration(file);
-        try (var resource = plugin.getResource("GUIs/plotborderGUI.yml")) {
+        try (var resource = plugin.getResource("addons/Plotborders/plotborderGUI.yml")) {
             if (resource != null) {
                 FileConfiguration defaults = YamlConfiguration.loadConfiguration(
                         new java.io.InputStreamReader(resource, java.nio.charset.StandardCharsets.UTF_8));
@@ -134,36 +161,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             player.sendMessage(message("border_database_error"));
             return;
         }
-        int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
-        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_admin_title"));
-        int itemSlots = (rows - 1) * 9;
-        int start = Math.max(0, page) * itemSlots;
-        for (int i = start; i < Math.min(start + itemSlots, borders.size()); i++) {
-            BorderEntry entry = borders.get(i);
-            Material material = material(entry.blockName());
-            if (material == null || !material.isItem()) material = Material.STONE;
-            ItemStack item = new ItemStack(material);
-            ItemMeta meta = item.getItemMeta();
-        meta.displayName(MINI.deserialize("<white>" + escape(entry.blockName()) + "</white>"));
-            List<Component> lore = new ArrayList<>();
-            for (String line : plugin.getMessageManager().getRawMessageList("border_admin_item_lore")) {
-                lore.add(MINI.deserialize(line
-                        .replace("<permission>", escape(entry.permission()))
-                        .replace("<once>", entry.once() ? plugin.getMessageManager().getRawMessage("border_once_yes")
-                                : plugin.getMessageManager().getRawMessage("border_once_no"))));
-            }
-            meta.lore(lore);
-            meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_entry_id"),
-                    PersistentDataType.LONG, entry.id());
-            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
-            item.setItemMeta(meta);
-            inventory.setItem(i - start, item);
-        }
-        fillButton(inventory, "add-block", "<green>Block hinzufügen", "add");
-        if (page > 0) fillButton(inventory, "previous", "<yellow>Vorherige Seite", "prev:" + (page - 1));
-        if (start + itemSlots < borders.size()) fillButton(inventory, "next-page", "<yellow>Nächste Seite", "next:" + (page + 1));
-        if (page == 0) fillButton(inventory, "close", "<red>Schließen", "close");
-        player.openInventory(inventory);
+        overviewGui.openAdmin(player, borders, page);
     }
 
     private List<PermissionEntry> configuredPermissions() throws SQLException {
@@ -190,23 +188,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             player.sendMessage(message("border_database_error"));
             return;
         }
-        int rows = clamp(gui.getInt("permission.rows", 6), 2, 6);
-        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_permission_admin_title"));
-        int perPage = (rows - 1) * 9;
-        for (int i = 0; i < Math.min(perPage, entries.size()); i++) {
-            PermissionEntry entry = entries.get(i);
-            ItemStack item = deserializeDisplayItem(entry.displayItem());
-            ItemMeta meta = item.getItemMeta();
-            meta.displayName(MINI.deserialize("<yellow>" + escape(entry.permission()) + "</yellow>"));
-            meta.lore(plugin.getMessageManager().getRawMessageList("border_permission_admin_lore").stream().map(MINI::deserialize).toList());
-            meta.getPersistentDataContainer().set(permissionKey, PersistentDataType.STRING, entry.permission());
-            meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_permission_id"), PersistentDataType.LONG, entry.id());
-            item.setItemMeta(meta);
-            inventory.setItem(i, item);
-        }
-        fillButton(inventory, "add-permission", "<green>Permission hinzufügen", "permission-add");
-        fillButton(inventory, "close", "<red>Schließen", "close");
-        player.openInventory(inventory);
+        permissionConfigGui.openAdmin(player, entries);
     }
 
     private void openPermissionDialog(Player player, String initial, Long id) {
@@ -254,26 +236,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             player.sendMessage(message("border_database_error"));
             return;
         }
-        int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
-        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_player_title"));
-        int itemSlots = (rows - 1) * 9;
-        int start = Math.max(0, page) * itemSlots;
-        for (int i = start; i < Math.min(start + itemSlots, borders.size()); i++) {
-            BorderEntry entry = borders.get(i);
-            if (!player.hasPermission(entry.permission())) continue;
-            Material material = material(entry.blockName());
-            if (material == null || !material.isItem()) material = Material.STONE;
-            ItemStack item = new ItemStack(material);
-            ItemMeta meta = item.getItemMeta();
-            meta.displayName(MINI.deserialize("<white>" + escape(entry.blockName()) + "</white>"));
-            meta.lore(List.of(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_item_lore"))));
-            item.setItemMeta(meta);
-            inventory.setItem(i - start, item);
-        }
-        if (start > 0) fillButton(inventory, "previous", "<yellow>Vorherige Seite", "player-prev:" + (page - 1));
-        if (start + itemSlots < borders.size()) fillButton(inventory, "next-page", "<yellow>Nächste Seite", "player-next:" + (page + 1));
-        fillButton(inventory, "close", "<red>Schließen", "close");
-        player.openInventory(inventory);
+        overviewGui.openPlayer(player, borders, page);
     }
 
     private void openPermissionMenu(Player player, Material material) {
@@ -301,38 +264,9 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         Material material = permissionMenuMaterials.get(player.getUniqueId());
         if (material == null) return;
         List<String> permissions = getBorderPermissions();
-        int rows = clamp(gui.getInt("permission.rows", 6), 2, 6);
-        String titleKey = gui.getString("permission.title-message", "border_permission_title");
-        Inventory inventory = Bukkit.createInventory(null, rows * 9, component(titleKey));
-        List<Integer> entrySlots = java.util.stream.IntStream.range(0, (rows - 1) * 9).boxed().toList();
-        int pageSize = entrySlots.size();
-        int start = Math.max(0, page) * pageSize;
-        for (int index = 0; index < pageSize && start + index < permissions.size(); index++) {
-            String permission = permissions.get(start + index);
-            boolean selected = permission.equals(selectedPermissions.get(player.getUniqueId()));
-            int messageSlot = entrySlots.get(index);
-            Material entryMaterial = Material.matchMaterial(selected
-                    ? gui.getString("permission.entries.selected-material", "GREEN_WOOL")
-                    : gui.getString("permission.entries.material", "NAME_TAG"));
-            if (entryMaterial == null) entryMaterial = selected ? Material.GREEN_WOOL : Material.NAME_TAG;
-            ItemStack messageItem = new ItemStack(entryMaterial);
-            ItemMeta messageMeta = messageItem.getItemMeta();
-            String nameTemplate = gui.getString(selected ? "permission.entries.name-selected" : "permission.entries.name-unselected", selected ? "<green><permission></green>" : "<yellow><permission></yellow>");
-            messageMeta.displayName(MINI.deserialize(nameTemplate.replace("<permission>", escape(permission))));
-            String loreTemplate = gui.getString(selected ? "permission.entries.lore-selected" : "permission.entries.lore-unselected", selected ? "<green>Selected" : "<red>Not selected");
-            messageMeta.lore(List.of(MINI.deserialize(loreTemplate)));
-            messageMeta.getPersistentDataContainer().set(permissionKey, PersistentDataType.STRING, permission);
-            messageMeta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
-            messageItem.setItemMeta(messageMeta);
-            inventory.setItem(messageSlot, messageItem);
-
-        }
-        int buttonRow = (rows - 1) * 9;
-        if (page > 0) fillSharedButton(inventory, "previous", "permission-prev:" + (page - 1));
-        fillSharedButton(inventory, "back", "close");
-        if (start + pageSize < permissions.size()) fillSharedButton(inventory, "next-page", "permission-next:" + (page + 1));
+        String selected = selectedPermissions.get(player.getUniqueId());
+        permissionConfigGui.openSelection(player, material, permissions, selected, page);
         permissionGuiTransitions.add(player.getUniqueId());
-        player.openInventory(inventory);
     }
 
     private List<String> getBorderPermissions() {
@@ -363,20 +297,6 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (event.getView().getTopInventory().getHolder() instanceof PermissionItemSwapHolder holder) {
-            int backSlot = permissionItemSwapBackSlot(holder.inventory.getSize());
-            if (event.getClickedInventory() == event.getView().getTopInventory()) {
-                if (event.getRawSlot() == backSlot) {
-                    event.setCancelled(true);
-                    player.closeInventory();
-                } else if (event.getRawSlot() != holder.itemSlot) {
-                    event.setCancelled(true);
-                }
-            } else if (event.getClick().isShiftClick()) {
-                event.setCancelled(true);
-            }
-            return;
-        }
         String title = plain(event.getView().title());
         if (title.equals(plain(component("border_admin_title")))) {
             event.setCancelled(true);
@@ -531,6 +451,10 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                 openPermissionPage(player, Integer.parseInt(action.substring("permission-next:".length())));
             } else if (action != null && action.startsWith("permission-prev:")) {
                 openPermissionPage(player, Integer.parseInt(action.substring("permission-prev:".length())));
+            } else if ("permission-save".equals(action)) {
+                savePendingBorderSelection(player);
+                clearPendingSelection(player);
+                openOverview(player, 0);
             } else if ("close".equals(action)) {
                 player.closeInventory();
             } else {
@@ -592,24 +516,13 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private void openPermissionItemSwap(Player player, long permissionId) {
         int size = 4 * 9;
         int itemSlot = 13;
-        PermissionItemSwapHolder holder = new PermissionItemSwapHolder(permissionId, itemSlot);
-        Inventory inventory = Bukkit.createInventory(holder, size, component("border_permission_item_title"));
-        holder.inventory = inventory;
-
-        ItemStack filler = new ItemStack(Material.RED_STAINED_GLASS_PANE);
-        ItemMeta fillerMeta = filler.getItemMeta();
-        fillerMeta.displayName(MINI.deserialize("<gray> "));
-        filler.setItemMeta(fillerMeta);
-        for (int slot = 0; slot < size; slot++) inventory.setItem(slot, filler);
-
+        ItemStack stored;
         try {
             PermissionEntry entry = plugin.getPlotBorderDatabase().getPermissions().stream()
                     .filter(candidate -> candidate.id() == permissionId).findFirst().orElse(null);
             String serialized = entry == null ? null : entry.displayItem();
-            ItemStack stored = serialized == null || serialized.isBlank() ? null
+            stored = serialized == null || serialized.isBlank() ? null
                     : ItemStack.deserializeBytes(Base64.getDecoder().decode(serialized));
-            inventory.setItem(itemSlot, stored == null || stored.getType().isAir()
-                    ? new ItemStack(Material.PAPER) : stored);
         } catch (SQLException exception) {
             plugin.getLogger().log(java.util.logging.Level.WARNING,
                     "Plotborder-Permission-Item konnte nicht aus der Datenbank geladen werden.", exception);
@@ -618,13 +531,20 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         } catch (IllegalArgumentException exception) {
             plugin.getLogger().warning("Ungültige Kodierung des gespeicherten Permission-Items (ID "
                     + permissionId + "); Slot 13 bleibt leer: " + exception.getMessage());
-            inventory.setItem(itemSlot, new ItemStack(Material.PAPER));
+            stored = new ItemStack(Material.PAPER);
         }
 
         int backSlot = permissionItemSwapBackSlot(size);
         String backName = gui.getString("button.back.name", "<red>Zurück / übernehmen");
-        inventory.setItem(backSlot, createConfiguredButton("button.back", backName, "permission-item-back"));
-        player.openInventory(inventory);
+        ItemStack initialItem = stored == null || stored.getType().isAir() ? new ItemStack(Material.PAPER) : stored;
+        itemSwapGui.open(player, component("border_permission_item_title"), size, itemSlot, backSlot, inventory -> {
+            ItemStack filler = new ItemStack(Material.RED_STAINED_GLASS_PANE);
+            ItemMeta fillerMeta = filler.getItemMeta();
+            fillerMeta.displayName(MINI.deserialize("<gray> "));
+            filler.setItemMeta(fillerMeta);
+            for (int slot = 0; slot < size; slot++) inventory.setItem(slot, filler.clone());
+            inventory.setItem(backSlot, createConfiguredButton("button.back", backName, "permission-item-back"));
+        }, initialItem, (closedBy, selected) -> savePermissionItemSwap(closedBy, permissionId, selected));
     }
 
     private int permissionItemSwapBackSlot(int inventorySize) {
@@ -633,17 +553,16 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                 ? configuredSlot : inventorySize - 5;
     }
 
-    private void savePermissionItemSwap(Player player, PermissionItemSwapHolder holder, Inventory inventory) {
-        ItemStack selected = inventory.getItem(holder.itemSlot);
+    private void savePermissionItemSwap(Player player, long permissionId, ItemStack selected) {
         String serialized = selected == null || selected.getType().isAir() ? null
                 : Base64.getEncoder().encodeToString(selected.serializeAsBytes());
         try {
-            plugin.getPlotBorderDatabase().updatePermissionDisplayItem(holder.permissionId, serialized);
+            plugin.getPlotBorderDatabase().updatePermissionDisplayItem(permissionId, serialized);
             if (player.isOnline()) Bukkit.getScheduler().runTask(plugin, () -> openPermissionAdmin(player));
         } catch (SQLException exception) {
             plugin.getLogger().log(java.util.logging.Level.WARNING,
                     "Plotborder-Permission-Item konnte nicht gespeichert werden (ID "
-                            + holder.permissionId + ").", exception);
+                            + permissionId + ").", exception);
             player.sendMessage(plugin.getMessageManager().getComponent("border_database_error"));
         }
     }
@@ -653,14 +572,15 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_block_picker_title"));
         java.util.LinkedHashSet<Material> allowedBlocks = java.util.Arrays.stream(Material.values())
                 .filter(Material::isBlock)
-                .filter(Material::isItem)
-                .filter(material -> material != Material.AIR)
-                .filter(this::isAllowedBorderBlock)
+                .filter(material -> material.isItem() || blockList.isPatternMaterial(material))
+                .filter(material -> material.isSolid() || blockList.isExplicitlyAllowed(material)
+                        || blockList.isPatternMaterial(material))
+                .filter(material -> !blockList.isBlocked(material))
                 .filter(material -> matchesBlockSearch(player, material))
                 .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
-        for (String materialName : configuredPatternMaterials()) {
+        for (String materialName : blockList.patternMaterials()) {
             Material special = material(materialName);
-            if (special != null && isAllowedBorderBlock(special) && matchesBlockSearch(player, special)) {
+            if (special != null && !blockList.isBlocked(special) && matchesBlockSearch(player, special)) {
                 allowedBlocks.add(special);
             }
         }
@@ -685,15 +605,9 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         player.openInventory(inventory);
     }
 
-    private List<String> configuredPatternMaterials() {
-        List<String> materials = new ArrayList<>();
-        var section = plugin.getConfig().getConfigurationSection("pattern");
-        if (section == null) return materials;
-        for (String material : section.getKeys(false)) materials.add(material);
-        return materials;
-    }
-
     private Material blockPickerIcon(Material material) {
+        Material configuredPatternIcon = blockList.patternIcon(material.name());
+        if (configuredPatternIcon != null) return configuredPatternIcon;
         return switch (material.name()) {
             case "WATER" -> Material.WATER_BUCKET;
             case "LAVA" -> Material.LAVA_BUCKET;
@@ -812,46 +726,9 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         };
     }
 
-    private boolean isAllowedBorderBlock(Material material) {
-        String name = material.name();
-        if (name.equals("WATER") || name.equals("LAVA") || name.equals("AIR")
-                || name.equals("POWDER_SNOW")) return true;
-        if (name.endsWith("_DOOR") || name.endsWith("_TRAPDOOR")
-                || name.endsWith("_FENCE") || name.endsWith("_FENCE_GATE")
-                || name.endsWith("_SIGN") || name.endsWith("_WALL_SIGN")
-                || name.endsWith("_HANGING_SIGN") || name.endsWith("_WALL_HANGING_SIGN")
-                || name.equals("BELL") || name.endsWith("_BANNER")
-                || name.endsWith("_WALL_BANNER") || name.endsWith("_PANE")
-                || name.endsWith("_WALL") || name.equals("CHAIN") || name.endsWith("_CHAIN")
-                || name.endsWith("_BED") || name.endsWith("_LANTERN")
-                || name.equals("LANTERN") || name.equals("SOUL_LANTERN")
-                || name.equals("DAYLIGHT_DETECTOR") || name.endsWith("_CORAL")
-                || name.endsWith("_CORAL_FAN") || name.endsWith("_CORAL_WALL_FAN")
-                || name.equals("BAMBOO") || name.equals("BAMBOO_SAPLING")
-                || name.equals("SHELF") || name.endsWith("_SHELF")
-                || name.equals("CONDUIT") || name.equals("SNIFFER_EGG")
-                || name.equals("STRUCTURE_BLOCK") || name.equals("STRUCTURE_VOID")
-                || name.equals("JIGSAW") || name.contains("SULFUR_SPIKE")
-                || name.endsWith("_ROD") || name.endsWith("_PRESSURE_PLATE")
-                || name.startsWith("SMALL_AMETHYST_BUD") || name.startsWith("MEDIUM_AMETHYST_BUD")
-                || name.startsWith("LARGE_AMETHYST_BUD") || name.equals("AMETHYST_CLUSTER")) return false;
-        if (name.contains("COMMAND_BLOCK") || name.equals("CHAIN_COMMAND_BLOCK")
-                || name.equals("REPEATING_COMMAND_BLOCK") || name.equals("COMMAND_BLOCK_MINECART")
-                || name.equals("TEST_BLOCK") || name.equals("TEST_INSTANCE_BLOCK")
-                || name.endsWith("_ANVIL") || name.equals("ANVIL") || name.equals("CHIPPED_ANVIL")
-                || name.equals("DAMAGED_ANVIL")) return false;
-        if (name.endsWith("_STAIRS") || name.endsWith("_SLAB")) return true;
-        if (material.isSolid()) return true;
-        return false;
-    }
-
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
-        if (event.getInventory().getHolder() instanceof PermissionItemSwapHolder holder) {
-            savePermissionItemSwap(player, holder, event.getInventory());
-            return;
-        }
         if (permissionGuiTransitions.remove(player.getUniqueId())) return;
         if (plain(event.getView().title()).equals(plain(component("border_permission_admin_title")))) {
             Inventory inventory = event.getView().getTopInventory();
@@ -888,19 +765,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         }
         if (plain(event.getView().title()).equals(plain(component("border_permission_title")))) {
             Material material = permissionMenuMaterials.get(player.getUniqueId());
-            String selected = selectedPermissions.get(player.getUniqueId());
-            String original = originalPermissions.get(player.getUniqueId());
-            if (material != null && selected != null && !selected.equals(original)) {
-                try {
-                    Long editingId = editingBorderIds.remove(player.getUniqueId());
-                    if (editingId != null) plugin.getPlotBorderDatabase().updateBorderPermission(editingId, selected);
-                    else plugin.getPlotBorderDatabase().addBorder(material.getKey().toString(), selected, false);
-                    player.sendMessage(plugin.getMessageManager().getComponent("border_admin_added"));
-                } catch (SQLException exception) {
-                    plugin.getLogger().warning("Plotborder konnte nicht gespeichert werden: " + exception.getMessage());
-                    player.sendMessage(plugin.getMessageManager().getComponent("border_database_error"));
-                }
-            }
+            if (material != null) savePendingBorderSelection(player);
             clearPendingSelection(player);
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (player.isOnline()) openOverview(player, 0);
@@ -915,23 +780,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     public void onPermissionAdminDrag(InventoryDragEvent event) {
         if (plain(event.getView().title()).equals(plain(component("border_permission_admin_title")))) {
             event.setCancelled(true);
-        } else if (event.getView().getTopInventory().getHolder() instanceof PermissionItemSwapHolder holder) {
-            if (event.getRawSlots().stream().anyMatch(slot -> slot < event.getView().getTopInventory().getSize()
-                    && slot != holder.itemSlot)) event.setCancelled(true);
         }
-    }
-
-    private static final class PermissionItemSwapHolder implements InventoryHolder {
-        private final long permissionId;
-        private final int itemSlot;
-        private Inventory inventory;
-
-        private PermissionItemSwapHolder(long permissionId, int itemSlot) {
-            this.permissionId = permissionId;
-            this.itemSlot = itemSlot;
-        }
-
-        @Override public Inventory getInventory() { return inventory; }
     }
 
     private void clearPendingSelection(Player player) {
@@ -942,6 +791,22 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         originalPermissions.remove(player.getUniqueId());
         editingBorderIds.remove(player.getUniqueId());
         permissionGuiTransitions.remove(player.getUniqueId());
+    }
+
+    private void savePendingBorderSelection(Player player) {
+        Material material = permissionMenuMaterials.get(player.getUniqueId());
+        String selected = selectedPermissions.get(player.getUniqueId());
+        String original = originalPermissions.get(player.getUniqueId());
+        if (material == null || selected == null || selected.equals(original)) return;
+        try {
+            Long editingId = editingBorderIds.remove(player.getUniqueId());
+            if (editingId != null) plugin.getPlotBorderDatabase().updateBorderPermission(editingId, selected);
+            else plugin.getPlotBorderDatabase().addBorder(material.getKey().toString(), selected, false);
+            player.sendMessage(plugin.getMessageManager().getComponent("border_admin_added"));
+        } catch (SQLException exception) {
+            plugin.getLogger().warning("Plotborder konnte nicht gespeichert werden: " + exception.getMessage());
+            player.sendMessage(plugin.getMessageManager().getComponent("border_database_error"));
+        }
     }
 
     private int permissionPageFor(String permission) {

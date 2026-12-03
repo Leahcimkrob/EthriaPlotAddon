@@ -1,0 +1,140 @@
+package de.leahcimkrob.ethriaPlotAddon.gui.plotborder;
+
+import de.leahcimkrob.ethriaPlotAddon.EthriaPlotAddon;
+import de.leahcimkrob.ethriaPlotAddon.database.PlotBorderDatabase.BorderEntry;
+import de.leahcimkrob.ethriaPlotAddon.config.PlotBorderBlockList;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/** Builds the player and administrator overview inventories for plot border entries. */
+public final class PlotBorderOverviewGui {
+    private static final MiniMessage MINI = MiniMessage.miniMessage();
+    private final EthriaPlotAddon plugin;
+    private final FileConfiguration gui;
+    private final PlotBorderBlockList blockList;
+    private final NamespacedKey actionKey;
+    private final NamespacedKey materialKey;
+    private final ButtonFactory buttonFactory;
+
+    public PlotBorderOverviewGui(EthriaPlotAddon plugin, FileConfiguration gui, PlotBorderBlockList blockList, NamespacedKey actionKey,
+                                 NamespacedKey materialKey, ButtonFactory buttonFactory) {
+        this.plugin = Objects.requireNonNull(plugin);
+        this.gui = Objects.requireNonNull(gui);
+        this.blockList = Objects.requireNonNull(blockList);
+        this.actionKey = Objects.requireNonNull(actionKey);
+        this.materialKey = Objects.requireNonNull(materialKey);
+        this.buttonFactory = Objects.requireNonNull(buttonFactory);
+    }
+
+    public void openAdmin(Player player, List<BorderEntry> borders, int page) {
+        int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
+        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_admin_title"));
+        int pageSize = (rows - 1) * 9;
+        int start = Math.max(0, page) * pageSize;
+        for (int i = start; i < Math.min(start + pageSize, borders.size()); i++) {
+            BorderEntry entry = borders.get(i);
+            Material material = material(entry.blockName());
+            if (material == null) material = Material.STONE;
+            Material icon = displayIcon(entry.blockName(), material);
+            ItemStack item = new ItemStack(icon);
+            ItemMeta meta = item.getItemMeta();
+            meta.displayName(materialDisplayName(material));
+            List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
+            for (String line : plugin.getMessageManager().getRawMessageList("border_admin_item_lore")) {
+                lore.add(MINI.deserialize(line
+                        .replace("<permission>", escape(entry.permission()))
+                        .replace("<once>", entry.once()
+                                ? plugin.getMessageManager().getRawMessage("border_once_yes")
+                                : plugin.getMessageManager().getRawMessage("border_once_no"))));
+            }
+            meta.lore(lore);
+            meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_entry_id"),
+                    PersistentDataType.LONG, entry.id());
+            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
+            item.setItemMeta(meta);
+            inventory.setItem(i - start, item);
+        }
+        fillButton(inventory, "add-block", "<green>Block hinzufügen", "add");
+        if (page > 0) fillButton(inventory, "previous", "<yellow>Vorherige Seite", "prev:" + (page - 1));
+        if (start + pageSize < borders.size()) fillButton(inventory, "next-page", "<yellow>Nächste Seite", "next:" + (page + 1));
+        if (page == 0) fillButton(inventory, "close", "<red>Schließen", "close");
+        player.openInventory(inventory);
+    }
+
+    public void openPlayer(Player player, List<BorderEntry> borders, int page) {
+        int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
+        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_player_title"));
+        int pageSize = (rows - 1) * 9;
+        int start = Math.max(0, page) * pageSize;
+        for (int i = start; i < Math.min(start + pageSize, borders.size()); i++) {
+            BorderEntry entry = borders.get(i);
+            if (!player.hasPermission(entry.permission())) continue;
+            Material material = material(entry.blockName());
+            if (material == null) material = Material.STONE;
+            ItemStack item = new ItemStack(displayIcon(entry.blockName(), material));
+            ItemMeta meta = item.getItemMeta();
+            meta.displayName(materialDisplayName(material));
+            meta.lore(List.of(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_item_lore"))));
+            item.setItemMeta(meta);
+            inventory.setItem(i - start, item);
+        }
+        if (start > 0) fillButton(inventory, "previous", "<yellow>Vorherige Seite", "player-prev:" + (page - 1));
+        if (start + pageSize < borders.size()) fillButton(inventory, "next-page", "<yellow>Nächste Seite", "player-next:" + (page + 1));
+        fillButton(inventory, "close", "<red>Schließen", "close");
+        player.openInventory(inventory);
+    }
+
+    private void fillButton(Inventory inventory, String button, String defaultName, String action) {
+        String path = "button." + button;
+        int slot = gui.getInt(path + ".slot", -1);
+        if (slot < 0 || slot >= inventory.getSize()) return;
+        String title = gui.getString(path + ".name", defaultName);
+        inventory.setItem(slot, buttonFactory.create(path, title, action));
+    }
+
+    private net.kyori.adventure.text.Component component(String key) {
+        return MINI.deserialize(plugin.getMessageManager().getRawMessage(key));
+    }
+
+    private Material material(String name) {
+        Material result = Material.matchMaterial(name);
+        if (result == null && name != null && name.startsWith("minecraft:")) {
+            result = Material.matchMaterial(name.substring("minecraft:".length()));
+        }
+        return result;
+    }
+
+    private Material displayIcon(String blockName, Material logicalMaterial) {
+        Material patternIcon = blockList.patternIcon(blockName);
+        if (patternIcon != null) return patternIcon;
+        return logicalMaterial.isItem() ? logicalMaterial : Material.STONE;
+    }
+
+    private net.kyori.adventure.text.Component materialDisplayName(Material material) {
+        return net.kyori.adventure.text.Component.translatable(material.translationKey())
+                .color(net.kyori.adventure.text.format.NamedTextColor.WHITE);
+    }
+
+    private static String escape(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static int clamp(int value, int min, int max) { return Math.max(min, Math.min(max, value)); }
+
+    @FunctionalInterface
+    public interface ButtonFactory {
+        ItemStack create(String path, String title, String action);
+    }
+}

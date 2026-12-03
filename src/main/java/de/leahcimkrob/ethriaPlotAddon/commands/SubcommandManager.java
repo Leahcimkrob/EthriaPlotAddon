@@ -15,6 +15,7 @@ public class SubcommandManager {
 
     private final EthriaPlotAddon plugin;
     private final Map<String, SubcommandExecutor> subcommands;
+    private PlotBorderCommand plotBorderCommand;
 
     public SubcommandManager(EthriaPlotAddon plugin) {
         this.plugin = plugin;
@@ -48,11 +49,15 @@ public class SubcommandManager {
         registerSubcommand("plotinfo", new PlotInfoCommand(plugin));
 
         // Plot-Rand Verwaltung
-        PlotBorderCommand plotBorderGui = new PlotBorderCommand(plugin);
-        registerSubcommand("plotborder", plotBorderGui);
+        plotBorderCommand = new PlotBorderCommand(plugin);
+        registerSubcommand("plotborder", plotBorderCommand);
 
         // Help-Command (wird nach der Initialisierung registriert)
         // Wird in setHelpCommand() gesetzt
+    }
+
+    public void reloadAddonConfigs() {
+        if (plotBorderCommand != null) plotBorderCommand.reloadAddonConfigs();
     }
 
     /**
