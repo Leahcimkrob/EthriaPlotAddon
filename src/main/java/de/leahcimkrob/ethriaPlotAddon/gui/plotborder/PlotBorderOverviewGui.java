@@ -88,7 +88,13 @@ public final class PlotBorderOverviewGui {
             ItemStack item = new ItemStack(displayIcon(entry.blockName(), material));
             ItemMeta meta = item.getItemMeta();
             meta.displayName(materialDisplayName(material));
-            meta.lore(List.of(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_item_lore"))));
+            List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
+            if (entry.description() != null && !entry.description().isBlank()) {
+                lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_permission_description")
+                        .replace("<description>", entry.description())));
+            }
+            lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_item_lore")));
+            meta.lore(lore);
             meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_permission"),
                     PersistentDataType.STRING, entry.permission());

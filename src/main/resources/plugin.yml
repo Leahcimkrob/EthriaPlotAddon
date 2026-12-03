@@ -87,9 +87,6 @@ permissions:
     description: Darf die deutschen Minecraft-Blocknamen aktualisieren
     default: op
 
-  ethriaplotaddon.plotborder.use.other:
-    description: Darf den Plotrand auf Plots anderer Spieler ändern
-    default: false
 
   ethriaplotaddon.plotinfo.view:
     description: Darf Plotinfos anzeigen

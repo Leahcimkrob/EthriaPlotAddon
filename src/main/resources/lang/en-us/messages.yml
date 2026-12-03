@@ -40,6 +40,8 @@ messages:
     - "<blue>Middle-click: toggle one-time assignment"
     - "<yellow>Right-click: use the item in your hand as its icon"
     - "<red>Shift-right-click: delete permission"
+  border_permission_description: "<gray>Description: <white><description>"
+  border_permission_description_label: "Description"
   border_permission_once_suffix: "<gray>- one-time"
   border_permission_item_missing: "<red>Hold the desired icon item in your main hand."
   border_permission_item_changed: "<green>The permission icon item has been changed."

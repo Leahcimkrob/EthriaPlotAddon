@@ -55,6 +55,10 @@ public final class PlotBorderPermissionConfigGui {
             meta.displayName(MINI.deserialize(permissionName));
             List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>(plugin.getMessageManager().getRawMessageList("border_permission_admin_lore")
                     .stream().map(MINI::deserialize).toList());
+            if (entry.description() != null && !entry.description().isBlank()) {
+                lore.add(0, MINI.deserialize(plugin.getMessageManager().getRawMessage("border_permission_description")
+                        .replace("<description>", entry.description())));
+            }
             meta.lore(lore);
             meta.getPersistentDataContainer().set(permissionKey, PersistentDataType.STRING, entry.permission());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_permission_id"),

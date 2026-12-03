@@ -74,14 +74,26 @@ public final class PlotBorderDatabase implements AutoCloseable {
                     + "id " + id + ","
                     + "permission " + text + " NOT NULL UNIQUE,"
                     + "display_item " + (mysql ? "LONGTEXT" : "TEXT") + ","
+                    + "description " + (mysql ? "TEXT" : "TEXT") + ","
                     + "once BOOLEAN NOT NULL DEFAULT FALSE,"
                     + "sort_order INTEGER NOT NULL DEFAULT 0"
                     + ")" + (mysql ? " ENGINE=InnoDB" : ""));
             ensurePermissionOnceColumn(statement);
+            ensurePermissionDescriptionColumn(statement);
             statement.execute("CREATE TABLE IF NOT EXISTS plotborder_translations ("
                     + "translation_key " + (mysql ? "VARCHAR(255)" : "TEXT") + " PRIMARY KEY,"
                     + "german_name " + (mysql ? "VARCHAR(512)" : "TEXT") + " NOT NULL"
                     + ")" + (mysql ? " ENGINE=InnoDB" : ""));
+        }
+    }
+
+    private void ensurePermissionDescriptionColumn(Statement statement) throws SQLException {
+        try {
+            statement.execute("ALTER TABLE plotborder_permissions ADD COLUMN description TEXT");
+        } catch (SQLException exception) {
+            String message = exception.getMessage();
+            if (message == null || !(message.toLowerCase(Locale.ROOT).contains("duplicate")
+                    || message.toLowerCase(Locale.ROOT).contains("already exists"))) throw exception;
         }
     }
 
@@ -178,7 +190,7 @@ public final class PlotBorderDatabase implements AutoCloseable {
     public synchronized List<BorderEntry> getBorders() throws SQLException {
         ensureOpen();
         List<BorderEntry> result = new ArrayList<>();
-        String query = "SELECT b.id, b.blockname, b.permission, p.once "
+        String query = "SELECT b.id, b.blockname, b.permission, p.once, p.description "
                 + "FROM plotborder_border b "
                 + "LEFT JOIN plotborder_permissions p ON p.permission = b.permission "
                 + "ORDER BY COALESCE(p.sort_order, 2147483647) ASC, b.blockname COLLATE NOCASE ASC, b.id ASC";
@@ -186,7 +198,7 @@ public final class PlotBorderDatabase implements AutoCloseable {
              ResultSet rows = statement.executeQuery(query)) {
             while (rows.next()) {
                 result.add(new BorderEntry(rows.getLong("id"), rows.getString("blockname"),
-                        rows.getString("permission"), rows.getBoolean("once")));
+                        rows.getString("permission"), rows.getBoolean("once"), rows.getString("description")));
             }
         }
         return result;
@@ -196,9 +208,9 @@ public final class PlotBorderDatabase implements AutoCloseable {
         ensureOpen();
         List<PermissionEntry> result = new ArrayList<>();
         try (Statement statement = connection.createStatement();
-             ResultSet rows = statement.executeQuery("SELECT id, permission, display_item, once, sort_order FROM plotborder_permissions ORDER BY sort_order ASC, id ASC")) {
+             ResultSet rows = statement.executeQuery("SELECT id, permission, display_item, description, once, sort_order FROM plotborder_permissions ORDER BY sort_order ASC, id ASC")) {
             while (rows.next()) result.add(new PermissionEntry(rows.getLong("id"), rows.getString("permission"),
-                    rows.getString("display_item"), rows.getBoolean("once"), rows.getInt("sort_order")));
+                    rows.getString("display_item"), rows.getString("description"), rows.getBoolean("once"), rows.getInt("sort_order")));
         }
         return result;
     }
@@ -206,11 +218,12 @@ public final class PlotBorderDatabase implements AutoCloseable {
     public synchronized long addPermission(String permission, int sortOrder) throws SQLException {
         ensureOpen();
         try (PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO plotborder_permissions(permission, display_item, sort_order) VALUES(?,?,?)",
+                "INSERT INTO plotborder_permissions(permission, display_item, description, sort_order) VALUES(?,?,?,?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             statement.setString(1, permission);
             statement.setString(2, null);
-            statement.setInt(3, sortOrder);
+            statement.setString(3, null);
+            statement.setInt(4, sortOrder);
             statement.executeUpdate();
             try (ResultSet keys = statement.getGeneratedKeys()) {
                 return keys.next() ? keys.getLong(1) : -1;
@@ -218,13 +231,24 @@ public final class PlotBorderDatabase implements AutoCloseable {
         }
     }
 
-    public synchronized void updatePermission(long id, String permission) throws SQLException {
+    public synchronized void updatePermission(long id, String permission, String description) throws SQLException {
         ensureOpen();
-        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET permission = ? WHERE id = ?")) {
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET permission = ?, description = ? WHERE id = ?")) {
             statement.setString(1, permission);
+            statement.setString(2, description == null || description.isBlank() ? null : description.strip());
+            statement.setLong(3, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized long addPermission(String permission, String description, int sortOrder) throws SQLException {
+        long id = addPermission(permission, sortOrder);
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET description = ? WHERE id = ?")) {
+            statement.setString(1, description == null || description.isBlank() ? null : description.strip());
             statement.setLong(2, id);
             statement.executeUpdate();
         }
+        return id;
     }
 
     public synchronized void togglePermissionOnce(long id) throws SQLException {
@@ -277,8 +301,8 @@ public final class PlotBorderDatabase implements AutoCloseable {
         if (connection == null || connection.isClosed()) throw new SQLException("PlotBorder database is not initialized.");
     }
 
-    public record BorderEntry(long id, String blockName, String permission, boolean once) { }
-    public record PermissionEntry(long id, String permission, String displayItem, boolean once, int sortOrder) { }
+    public record BorderEntry(long id, String blockName, String permission, boolean once, String description) { }
+    public record PermissionEntry(long id, String permission, String displayItem, String description, boolean once, int sortOrder) { }
 
     @Override
     public synchronized void close() {

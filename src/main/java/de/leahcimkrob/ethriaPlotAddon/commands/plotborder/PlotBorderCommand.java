@@ -65,6 +65,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private final Map<UUID, String> selectedPermissions = new HashMap<>();
     private final Map<UUID, String> originalPermissions = new HashMap<>();
     private final java.util.Set<UUID> permissionGuiTransitions = new java.util.HashSet<>();
+    private final java.util.Set<UUID> pendingOnceBorderChanges = new java.util.HashSet<>();
     private FileConfiguration gui;
 
     public PlotBorderCommand(EthriaPlotAddon plugin) {
@@ -207,19 +208,25 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         permissionConfigGui.openAdmin(player, entries);
     }
 
-    private void openPermissionDialog(Player player, String initial, Long id) {
+    private void openPermissionDialog(Player player, String initial, String initialDescription, Long id) {
         editingPermissionIds.put(player.getUniqueId(), id == null ? -1L : id);
         Dialog dialog = Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Plotborder-Permission"))
                         .inputs(List.of(DialogInput.text("permission", 300, Component.text("Permission"), true,
                                 initial == null ? "plotborder.border." : initial, 128,
-                                TextDialogInput.MultilineOptions.create(null, 40))))
+                                TextDialogInput.MultilineOptions.create(null, 40)),
+                                DialogInput.text("description", 300,
+                                        plugin.getMessageManager().getComponent("border_permission_description_label"), false,
+                                        initialDescription == null ? "" : initialDescription, 256,
+                                        TextDialogInput.MultilineOptions.create(null, 40))))
                         .canCloseWithEscape(true).build())
                 .type(DialogType.confirmation(
                         ActionButton.create(Component.text("Speichern"), null, 150,
                                 DialogAction.customClick((response, audience) -> {
                                     if (audience instanceof Player clicker) {
                                         String value = response.getText("permission").strip();
+                                        String description = response.getText("description");
+                                        if (description != null) description = description.strip();
                                         if (value.isBlank() || !value.startsWith("plotborder.border.")) {
                                             clicker.sendMessage(plugin.getMessageManager().getComponent("border_permission_invalid"));
                                             openPermissionAdmin(clicker);
@@ -227,8 +234,9 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                                         }
                                         Long editingId = editingPermissionIds.remove(clicker.getUniqueId());
                                         try {
-                                            if (editingId != null && editingId >= 0) plugin.getPlotBorderDatabase().updatePermission(editingId, value);
-                                            else plugin.getPlotBorderDatabase().addPermission(value, plugin.getPlotBorderDatabase().getPermissions().size());
+                                            if (editingId != null && editingId >= 0) plugin.getPlotBorderDatabase().updatePermission(editingId, value, description);
+                                            else plugin.getPlotBorderDatabase().addPermission(value, description,
+                                                    plugin.getPlotBorderDatabase().getPermissions().size());
                                             clicker.sendMessage(plugin.getMessageManager().getComponent("border_permission_saved"));
                                         } catch (SQLException exception) {
                                             plugin.getLogger().warning("Permission konnte nicht gespeichert werden: " + exception.getMessage());
@@ -397,7 +405,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                     ? item.getItemMeta().getPersistentDataContainer() : null;
             String action = data == null ? null : data.get(actionKey, PersistentDataType.STRING);
             if ("permission-add".equals(action)) {
-                openPermissionDialog(player, null, null);
+                openPermissionDialog(player, null, null, null);
                 return;
             }
             if ("close".equals(action)) {
@@ -418,7 +426,16 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                 return;
             }
             if (event.isShiftClick() && event.isLeftClick()) {
-                if (id != null && permission != null && id >= 0) openPermissionDialog(player, permission, id);
+                if (id != null && permission != null && id >= 0) {
+                    try {
+                        String description = plugin.getPlotBorderDatabase().getPermissions().stream()
+                                .filter(entry -> entry.id() == id).findFirst()
+                                .map(PermissionEntry::description).orElse("");
+                        openPermissionDialog(player, permission, description, id);
+                    } catch (SQLException exception) {
+                        player.sendMessage(message("border_database_error"));
+                    }
+                }
                 return;
             }
             if (id == null || permission == null || id < 0) {
@@ -788,32 +805,91 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             player.sendMessage("§cDu hast keine Berechtigung für diesen Plotrand.");
             return;
         }
+        boolean once;
+        try {
+            once = plugin.getPlotBorderDatabase().isPermissionOnce(permission);
+        } catch (SQLException exception) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "Einmalig-Status der Permission konnte nicht geprüft werden", exception);
+            player.sendMessage(message("border_database_error"));
+            return;
+        }
+        if (once) {
+            if (Bukkit.getPluginManager().getPlugin("LuckPerms") == null
+                    || !Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) {
+                player.sendMessage("§cLuckPerms ist nicht verfügbar; die einmalige Permission wurde nicht verwendet.");
+                return;
+            }
+            if (!pendingOnceBorderChanges.add(player.getUniqueId())) return;
+        }
 
         com.plotsquared.core.plot.Plot plot = de.leahcimkrob.ethriaPlotAddon.integration.PlotSquaredIntegration
                 .getPlayerPlot(player);
         if (plot == null) {
+            pendingOnceBorderChanges.remove(player.getUniqueId());
             player.sendMessage("§cDu musst dich auf einem Plot befinden.");
             return;
         }
-        boolean mayModifyOthers = admin || player.hasPermission("ethriaplotaddon.plotborder.use.other");
-        if (!mayModifyOthers && plot.getConnectedPlots().stream()
+        if (!admin && plot.getConnectedPlots().stream()
                 .anyMatch(part -> !part.getOwners().contains(player.getUniqueId()))) {
+            pendingOnceBorderChanges.remove(player.getUniqueId());
             player.sendMessage("§cDu musst Eigentümer aller verbundenen Plots sein.");
             return;
         }
 
         Material material = Material.matchMaterial(materialName);
-        if (material == null || !material.isBlock()) return;
+        if (material == null || !material.isBlock()) {
+            pendingOnceBorderChanges.remove(player.getUniqueId());
+            return;
+        }
         try {
             for (com.plotsquared.core.plot.Plot part : plot.getConnectedPlots()) {
-                part.getPlotModificationManager().setComponent("border", material.getKey().toString(), null, null);
+                if (!part.getPlotModificationManager().setComponent("border", material.getKey().toString(), null, null)) {
+                    pendingOnceBorderChanges.remove(player.getUniqueId());
+                    player.sendMessage("§cPlotSquared konnte diesen Plotrand nicht setzen.");
+                    return;
+                }
             }
-            player.sendMessage("§aPlotrand wurde geändert.");
-            player.closeInventory();
+            if (once) {
+                removeLuckPermsPlayerPermission(player.getUniqueId(), permission, failure -> {
+                    pendingOnceBorderChanges.remove(player.getUniqueId());
+                    if (!player.isOnline()) return;
+                    if (failure != null) {
+                        plugin.getLogger().log(java.util.logging.Level.WARNING,
+                                "Einmalige LuckPerms-Permission konnte nach Änderung des Plotrands nicht entfernt werden: " + permission,
+                                failure);
+                        player.sendMessage("§cDer Plotrand wurde geändert, aber die einmalige Permission konnte nicht aus LuckPerms entfernt werden. Bitte Administrator informieren.");
+                        return;
+                    }
+                    player.sendMessage("§aPlotrand geändert. Die einmalige Permission wurde aus LuckPerms entfernt.");
+                    player.closeInventory();
+                });
+            } else {
+                player.sendMessage("§aPlotrand wurde geändert.");
+                player.closeInventory();
+            }
         } catch (RuntimeException exception) {
+            pendingOnceBorderChanges.remove(player.getUniqueId());
             plugin.getLogger().log(java.util.logging.Level.WARNING,
                     "PlotSquared border component could not be applied for " + material.getKey(), exception);
             player.sendMessage("§cPlotSquared konnte diesen Plotrand nicht setzen.");
+        }
+    }
+
+    private void removeLuckPermsPlayerPermission(UUID playerId, String permission,
+                                                  java.util.function.Consumer<Throwable> completion) {
+        try {
+            net.luckperms.api.LuckPerms luckPerms = net.luckperms.api.LuckPermsProvider.get();
+            luckPerms.getUserManager().modifyUser(playerId, user -> {
+                boolean hasDirectPermission = user.data().toCollection().stream()
+                        .anyMatch(node -> node.getKey().equalsIgnoreCase(permission) && node.getValue());
+                if (!hasDirectPermission) {
+                    throw new IllegalStateException("No direct LuckPerms node found for " + permission);
+                }
+                user.data().clear(node -> node.getKey().equalsIgnoreCase(permission));
+            }).whenComplete((user, throwable) -> Bukkit.getScheduler().runTask(plugin,
+                    () -> completion.accept(throwable)));
+        } catch (Throwable throwable) {
+            Bukkit.getScheduler().runTask(plugin, () -> completion.accept(throwable));
         }
     }
 
