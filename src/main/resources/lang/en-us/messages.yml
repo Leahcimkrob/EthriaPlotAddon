@@ -43,7 +43,7 @@ messages:
   border_permission_once_suffix: "<gray>- one-time"
   border_permission_item_missing: "<red>Hold the desired icon item in your main hand."
   border_permission_item_changed: "<green>The permission icon item has been changed."
-  border_permission_invalid: "<red>Use a concrete plotborder.border.* permission without a wildcard."
+  border_permission_invalid: "<red>The permission must start with plotborder.border."
   border_permission_saved: "<green>Permission saved."
   border_permission_deleted: "<yellow>Permission deleted."
   border_item_lore: "<gray>Click to set this plot border"

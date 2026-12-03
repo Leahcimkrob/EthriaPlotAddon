@@ -76,22 +76,27 @@ public final class PlotBorderOverviewGui {
     public void openPlayer(Player player, List<BorderEntry> borders, int page) {
         int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
         Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_player_title"));
+        List<BorderEntry> permittedBorders = borders.stream()
+                .filter(entry -> player.hasPermission("plotborder.border.Admin") || player.hasPermission(entry.permission()))
+                .toList();
         int pageSize = (rows - 1) * 9;
         int start = Math.max(0, page) * pageSize;
-        for (int i = start; i < Math.min(start + pageSize, borders.size()); i++) {
-            BorderEntry entry = borders.get(i);
-            if (!player.hasPermission(entry.permission())) continue;
+        for (int i = start; i < Math.min(start + pageSize, permittedBorders.size()); i++) {
+            BorderEntry entry = permittedBorders.get(i);
             Material material = material(entry.blockName());
             if (material == null) material = Material.STONE;
             ItemStack item = new ItemStack(displayIcon(entry.blockName(), material));
             ItemMeta meta = item.getItemMeta();
             meta.displayName(materialDisplayName(material));
             meta.lore(List.of(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_item_lore"))));
+            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
+            meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_permission"),
+                    PersistentDataType.STRING, entry.permission());
             item.setItemMeta(meta);
             inventory.setItem(i - start, item);
         }
         if (start > 0) fillButton(inventory, "previous", "<yellow>Vorherige Seite", "player-prev:" + (page - 1));
-        if (start + pageSize < borders.size()) fillButton(inventory, "next-page", "<yellow>Nächste Seite", "player-next:" + (page + 1));
+        if (start + pageSize < permittedBorders.size()) fillButton(inventory, "next-page", "<yellow>Nächste Seite", "player-next:" + (page + 1));
         fillButton(inventory, "close", "<red>Schließen", "close");
         player.openInventory(inventory);
     }

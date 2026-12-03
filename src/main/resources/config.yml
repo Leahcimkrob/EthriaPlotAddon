@@ -18,7 +18,7 @@ command_aliases:
   rand: "plotborder border"
 
 plotborder:
-  # Konkrete Permission-Nodes; Wildcards wie plotborder.border.Verwaltung.* werden ignoriert.
+  # Plotborder-Permissions, die einzelnen Border-Blöcken zugewiesen werden können.
   permissions:
     - plotborder.border.Neuling
     - plotborder.border.Gold

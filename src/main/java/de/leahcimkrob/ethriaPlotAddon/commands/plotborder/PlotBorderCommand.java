@@ -183,17 +183,17 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private List<PermissionEntry> configuredPermissions() throws SQLException {
         String prefix = "plotborder.border.";
         List<PermissionEntry> entries = plugin.getPlotBorderDatabase().getPermissions().stream()
-                .filter(entry -> entry.permission().startsWith(prefix) && !entry.permission().endsWith(".*"))
+                .filter(entry -> entry.permission().startsWith(prefix))
                 .toList();
         if (!entries.isEmpty()) return entries;
         List<String> configured = plugin.getConfig().getStringList("plotborder.permissions").stream()
                 .map(String::trim)
-                .filter(value -> value.startsWith(prefix) && !value.endsWith(".*"))
+                .filter(value -> value.startsWith(prefix))
                 .distinct().toList();
         int order = 0;
         for (String permission : configured) plugin.getPlotBorderDatabase().addPermission(permission, order++);
         return plugin.getPlotBorderDatabase().getPermissions().stream()
-                .filter(entry -> entry.permission().startsWith(prefix) && !entry.permission().endsWith(".*"))
+                .filter(entry -> entry.permission().startsWith(prefix))
                 .toList();
     }
 
@@ -220,7 +220,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                                 DialogAction.customClick((response, audience) -> {
                                     if (audience instanceof Player clicker) {
                                         String value = response.getText("permission").strip();
-                                        if (value.isBlank() || !value.startsWith("plotborder.border.") || value.endsWith(".*")) {
+                                        if (value.isBlank() || !value.startsWith("plotborder.border.")) {
                                             clicker.sendMessage(plugin.getMessageManager().getComponent("border_permission_invalid"));
                                             openPermissionAdmin(clicker);
                                             return;
@@ -247,12 +247,24 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     public void openPlayerOverview(Player player, int page) {
         List<BorderEntry> borders;
         try {
+            ensureConfiguredBorderPermissions();
             borders = plugin.getPlotBorderDatabase().getBorders();
         } catch (SQLException exception) {
             player.sendMessage(message("border_database_error"));
             return;
         }
         overviewGui.openPlayer(player, borders, page);
+    }
+
+    private void ensureConfiguredBorderPermissions() throws SQLException {
+        java.util.Set<String> stored = plugin.getPlotBorderDatabase().getPermissions().stream()
+                .map(PermissionEntry::permission).collect(java.util.stream.Collectors.toSet());
+        int order = stored.size();
+        for (String permission : plugin.getConfig().getStringList("plotborder.permissions").stream()
+                .map(String::trim).filter(value -> value.startsWith("plotborder.border."))
+                .distinct().toList()) {
+            if (stored.add(permission)) plugin.getPlotBorderDatabase().addPermission(permission, order++);
+        }
     }
 
     private void openPermissionMenu(Player player, Material material) {
@@ -293,7 +305,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             // border permissions have been stored yet.
             List<String> stored = configuredPermissions().stream()
                     .map(PermissionEntry::permission)
-                    .filter(permission -> permission.startsWith(prefix) && !permission.endsWith(".*"))
+                    .filter(permission -> permission.startsWith(prefix))
                     .toList();
             if (!stored.isEmpty()) return stored;
         } catch (SQLException exception) {
@@ -305,7 +317,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private List<String> configuredBorderPermissions(String prefix) {
         return plugin.getConfig().getStringList("plotborder.permissions").stream()
                 .map(String::trim)
-                .filter(permission -> permission.startsWith(prefix) && !permission.endsWith(".*"))
+                .filter(permission -> permission.startsWith(prefix))
                 .distinct()
                 .toList();
     }
@@ -460,22 +472,11 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             if (event.getClickedInventory() != event.getView().getTopInventory()) return;
             ItemStack clicked = event.getCurrentItem();
             if (clicked == null || !clicked.hasItemMeta()) return;
-            Long permissionId = clicked.getItemMeta().getPersistentDataContainer().get(
-                    new NamespacedKey(plugin, "plotborder_permission_id"), PersistentDataType.LONG);
-            if (permissionId != null && permissionId >= 0 && event.getClick() == org.bukkit.event.inventory.ClickType.SHIFT_LEFT) {
-                try {
-                    plugin.getPlotBorderDatabase().togglePermissionOnce(permissionId);
-                    openPermissionAdmin(player);
-                } catch (SQLException exception) {
-                    plugin.getLogger().warning("Einmalig-Status der Permission konnte nicht geändert werden: " + exception.getMessage());
-                    player.sendMessage(message("border_database_error"));
-                }
-                return;
-            }
             String action = clicked.getItemMeta().getPersistentDataContainer().get(actionKey, PersistentDataType.STRING);
             if (action != null && action.startsWith("player-next:")) openPlayerOverview(player, Integer.parseInt(action.substring(12)));
             else if (action != null && action.startsWith("player-prev:")) openPlayerOverview(player, Integer.parseInt(action.substring(12)));
             else if ("close".equals(action)) player.closeInventory();
+            else if (event.isLeftClick()) applySelectedBorder(player, clicked);
             return;
         }
         if (title.equals(plain(component("border_permission_title")))) {
@@ -775,6 +776,45 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         originalPermissions.remove(player.getUniqueId());
         editingBorderIds.remove(player.getUniqueId());
         permissionGuiTransitions.remove(player.getUniqueId());
+    }
+
+    private void applySelectedBorder(Player player, ItemStack clicked) {
+        var data = clicked.getItemMeta().getPersistentDataContainer();
+        String permission = data.get(new NamespacedKey(plugin, "plotborder_permission"), PersistentDataType.STRING);
+        String materialName = data.get(materialKey, PersistentDataType.STRING);
+        if (permission == null || materialName == null) return;
+        boolean admin = player.hasPermission("plotborder.border.Admin");
+        if (!admin && !player.hasPermission(permission)) {
+            player.sendMessage("§cDu hast keine Berechtigung für diesen Plotrand.");
+            return;
+        }
+
+        com.plotsquared.core.plot.Plot plot = de.leahcimkrob.ethriaPlotAddon.integration.PlotSquaredIntegration
+                .getPlayerPlot(player);
+        if (plot == null) {
+            player.sendMessage("§cDu musst dich auf einem Plot befinden.");
+            return;
+        }
+        boolean mayModifyOthers = admin || player.hasPermission("ethriaplotaddon.plotborder.use.other");
+        if (!mayModifyOthers && plot.getConnectedPlots().stream()
+                .anyMatch(part -> !part.getOwners().contains(player.getUniqueId()))) {
+            player.sendMessage("§cDu musst Eigentümer aller verbundenen Plots sein.");
+            return;
+        }
+
+        Material material = Material.matchMaterial(materialName);
+        if (material == null || !material.isBlock()) return;
+        try {
+            for (com.plotsquared.core.plot.Plot part : plot.getConnectedPlots()) {
+                part.getPlotModificationManager().setComponent("border", material.getKey().toString(), null, null);
+            }
+            player.sendMessage("§aPlotrand wurde geändert.");
+            player.closeInventory();
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "PlotSquared border component could not be applied for " + material.getKey(), exception);
+            player.sendMessage("§cPlotSquared konnte diesen Plotrand nicht setzen.");
+        }
     }
 
     private void savePendingBorderSelection(Player player) {

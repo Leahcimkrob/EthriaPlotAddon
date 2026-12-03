@@ -33,7 +33,7 @@ public final class PlotBorderTranslationsCommand implements SubcommandExecutor {
 
     @Override
     public boolean hasPermission(CommandSender sender) {
-        return sender.hasPermission("ethriaplotaddon.admin.bordertranslations");
+        return sender.hasPermission("ethriaplotaddon.plotborder.translations");
     }
 
     @Override

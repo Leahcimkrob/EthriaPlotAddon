@@ -17,7 +17,7 @@ public final class PlotBorderTabCompleter implements TabCompleter {
             java.util.ArrayList<String> options = new java.util.ArrayList<>();
             if ("border".startsWith(prefix)) options.add("border");
             if (player.hasPermission("ethriaplotaddon.plotborder.config") && "config".startsWith(prefix)) options.add("config");
-            if (player.hasPermission("ethriaplotaddon.admin.bordertranslations") && "translations".startsWith(prefix)) options.add("translations");
+            if (player.hasPermission("ethriaplotaddon.plotborder.translations") && "translations".startsWith(prefix)) options.add("translations");
             return options;
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("config")

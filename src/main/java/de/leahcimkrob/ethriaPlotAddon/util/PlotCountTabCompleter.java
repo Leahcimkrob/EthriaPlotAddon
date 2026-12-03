@@ -92,10 +92,6 @@ public class PlotCountTabCompleter implements TabCompleter {
                 if (PermissionManager.canReload(player) && "reload".startsWith(args[0].toLowerCase())) {
                     subcommands.add("reload");
                 }
-                if (player.hasPermission("ethriaplotaddon.admin.bordertranslations")
-                        && "bordertranslations".startsWith(args[0].toLowerCase(Locale.ROOT))) {
-                    subcommands.add("bordertranslations");
-                }
                 if (player.hasPermission("ethriaplotaddon.admin.convert")
                         && "convert".startsWith(args[0].toLowerCase())) {
                     subcommands.add("convert");

@@ -39,7 +39,7 @@ permissions:
       ethriaplotaddon.plotinfo.list: true
       ethriaplotaddon.plotcheck.use: true
       ethriaplotaddon.plotborder.config: true
-      ethriaplotaddon.admin.bordertranslations: true
+      ethriaplotaddon.plotborder: true
 
   # === SUPPORT-BERECHTIGUNGEN ===
   ethriaplotaddon.support:
@@ -53,7 +53,6 @@ permissions:
       ethriaplotaddon.count.reload: true
       ethriaplotaddon.plotinfo.view: true
       ethriaplotaddon.plotcheck.use: true
-      ethriaplotaddon.plotborder.config: true
 
   # === PLOT-ZUGRIFF ===
   ethriaplotaddon.count.own:
@@ -77,9 +76,20 @@ permissions:
     description: Darf Plotinfo- und Plotcheck-Datenbanken zusammenführen
     default: op
 
-  ethriaplotaddon.admin.bordertranslations:
+  ethriaplotaddon.plotborder:
+    description: Darf Plotborder verwalten
+    default: op
+    children:
+      ethriaplotaddon.plotborder.config: true
+      ethriaplotaddon.plotborder.translations: true
+
+  ethriaplotaddon.plotborder.translations:
     description: Darf die deutschen Minecraft-Blocknamen aktualisieren
     default: op
+
+  ethriaplotaddon.plotborder.use.other:
+    description: Darf den Plotrand auf Plots anderer Spieler ändern
+    default: false
 
   ethriaplotaddon.plotinfo.view:
     description: Darf Plotinfos anzeigen
@@ -156,4 +166,4 @@ permissions:
 
   ethriaplotaddon.plotborder.config:
     description: Darf die Plotborder-Konfiguration verwalten
-    default: op
+    default: false
