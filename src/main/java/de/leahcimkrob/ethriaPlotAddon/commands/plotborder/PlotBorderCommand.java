@@ -395,6 +395,16 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             if (event.getSlot() >= entrySlots) return;
             Long id = data == null ? null : data.get(new NamespacedKey(plugin, "plotborder_permission_id"), PersistentDataType.LONG);
             String permission = data == null ? null : data.get(permissionKey, PersistentDataType.STRING);
+            if (id != null && id >= 0 && event.getClick() == org.bukkit.event.inventory.ClickType.MIDDLE) {
+                try {
+                    plugin.getPlotBorderDatabase().togglePermissionOnce(id);
+                    openPermissionAdmin(player);
+                } catch (SQLException exception) {
+                    plugin.getLogger().warning("Einmalig-Status der Permission konnte nicht geändert werden: " + exception.getMessage());
+                    player.sendMessage(message("border_database_error"));
+                }
+                return;
+            }
             if (event.isShiftClick() && event.isLeftClick()) {
                 if (id != null && permission != null && id >= 0) openPermissionDialog(player, permission, id);
                 return;
@@ -450,6 +460,18 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             if (event.getClickedInventory() != event.getView().getTopInventory()) return;
             ItemStack clicked = event.getCurrentItem();
             if (clicked == null || !clicked.hasItemMeta()) return;
+            Long permissionId = clicked.getItemMeta().getPersistentDataContainer().get(
+                    new NamespacedKey(plugin, "plotborder_permission_id"), PersistentDataType.LONG);
+            if (permissionId != null && permissionId >= 0 && event.getClick() == org.bukkit.event.inventory.ClickType.SHIFT_LEFT) {
+                try {
+                    plugin.getPlotBorderDatabase().togglePermissionOnce(permissionId);
+                    openPermissionAdmin(player);
+                } catch (SQLException exception) {
+                    plugin.getLogger().warning("Einmalig-Status der Permission konnte nicht geändert werden: " + exception.getMessage());
+                    player.sendMessage(message("border_database_error"));
+                }
+                return;
+            }
             String action = clicked.getItemMeta().getPersistentDataContainer().get(actionKey, PersistentDataType.STRING);
             if (action != null && action.startsWith("player-next:")) openPlayerOverview(player, Integer.parseInt(action.substring(12)));
             else if (action != null && action.startsWith("player-prev:")) openPlayerOverview(player, Integer.parseInt(action.substring(12)));
@@ -763,7 +785,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         try {
             Long editingId = editingBorderIds.remove(player.getUniqueId());
             if (editingId != null) plugin.getPlotBorderDatabase().updateBorderPermission(editingId, selected);
-            else plugin.getPlotBorderDatabase().addBorder(material.getKey().toString(), selected, false);
+            else plugin.getPlotBorderDatabase().addBorder(material.getKey().toString(), selected);
             player.sendMessage(plugin.getMessageManager().getComponent("border_admin_added"));
         } catch (SQLException exception) {
             plugin.getLogger().warning("Plotborder konnte nicht gespeichert werden: " + exception.getMessage());

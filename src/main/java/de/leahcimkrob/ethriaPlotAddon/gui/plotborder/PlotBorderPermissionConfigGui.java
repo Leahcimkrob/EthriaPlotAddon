@@ -47,9 +47,15 @@ public final class PlotBorderPermissionConfigGui {
             PermissionEntry entry = entries.get(i);
             ItemStack item = displayItemFactory.create(entry.displayItem());
             ItemMeta meta = item.getItemMeta();
-            meta.displayName(MINI.deserialize("<yellow>" + escape(entry.permission()) + "</yellow>"));
-            meta.lore(plugin.getMessageManager().getRawMessageList("border_permission_admin_lore")
+            String permissionName = "<yellow>" + escape(entry.permission()) + "</yellow>";
+            if (entry.once()) {
+                String suffix = plugin.getMessageManager().getRawMessage("border_permission_once_suffix");
+                permissionName += " " + suffix.replace("<permission>", escape(entry.permission()));
+            }
+            meta.displayName(MINI.deserialize(permissionName));
+            List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>(plugin.getMessageManager().getRawMessageList("border_permission_admin_lore")
                     .stream().map(MINI::deserialize).toList());
+            meta.lore(lore);
             meta.getPersistentDataContainer().set(permissionKey, PersistentDataType.STRING, entry.permission());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_permission_id"),
                     PersistentDataType.LONG, entry.id());
@@ -81,7 +87,14 @@ public final class PlotBorderPermissionConfigGui {
             meta.displayName(MINI.deserialize(nameTemplate.replace("<permission>", escape(permission))));
             String lore = gui.getString(isSelected ? "permission.entries.lore-selected"
                     : "permission.entries.lore-unselected", isSelected ? "<green>Selected" : "<red>Not selected");
-            meta.lore(List.of(MINI.deserialize(lore)));
+            boolean once = false;
+            try {
+                once = plugin.getPlotBorderDatabase().isPermissionOnce(permission);
+            } catch (java.sql.SQLException exception) {
+                plugin.getLogger().warning("Permission-Status konnte nicht geladen werden: " + exception.getMessage());
+            }
+            meta.lore(List.of(MINI.deserialize(lore), MINI.deserialize(once
+                    ? "<red>Wird nur einmal vergeben" : "<gray>Wiederverwendbar")));
             meta.getPersistentDataContainer().set(permissionKey, PersistentDataType.STRING, permission);
             meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             item.setItemMeta(meta);

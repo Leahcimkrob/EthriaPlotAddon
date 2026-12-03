@@ -55,7 +55,7 @@ public final class PlotBorderOverviewGui {
             for (String line : plugin.getMessageManager().getRawMessageList("border_admin_item_lore")) {
                 lore.add(MINI.deserialize(line
                         .replace("<permission>", escape(entry.permission()))
-                        .replace("<once>", entry.once()
+                                .replace("<once>", entry.once()
                                 ? plugin.getMessageManager().getRawMessage("border_once_yes")
                                 : plugin.getMessageManager().getRawMessage("border_once_no"))));
             }
