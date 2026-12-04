@@ -78,6 +78,11 @@ public final class PlotBorderDatabase implements AutoCloseable {
                     + "once BOOLEAN NOT NULL DEFAULT FALSE,"
                     + "sort_order INTEGER NOT NULL DEFAULT 0"
                     + ")" + (mysql ? " ENGINE=InnoDB" : ""));
+            statement.execute("CREATE TABLE IF NOT EXISTS plotborder_wall ("
+                    + "id " + id + ","
+                    + "blockname " + text + " NOT NULL,"
+                    + "permission " + text + " NOT NULL"
+                    + ")" + (mysql ? " ENGINE=InnoDB" : ""));
             ensurePermissionOnceColumn(statement);
             ensurePermissionDescriptionColumn(statement);
             statement.execute("CREATE TABLE IF NOT EXISTS plotborder_translations ("
@@ -188,10 +193,58 @@ public final class PlotBorderDatabase implements AutoCloseable {
     }
 
     public synchronized List<BorderEntry> getBorders() throws SQLException {
+        return getEntries("plotborder_border");
+    }
+
+    public synchronized void addWall(String blockName, String permission) throws SQLException {
+        addEntry("plotborder_wall", blockName, permission);
+    }
+
+    public synchronized void updateWallPermission(long id, String permission) throws SQLException {
+        updateEntryPermission("plotborder_wall", id, permission);
+    }
+
+    public synchronized void deleteWall(long id) throws SQLException {
+        deleteEntry("plotborder_wall", id);
+    }
+
+    public synchronized List<BorderEntry> getWalls() throws SQLException {
+        return getEntries("plotborder_wall");
+    }
+
+    private void addEntry(String table, String blockName, String permission) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO " + table + "(blockname, permission) VALUES(?,?)")) {
+            statement.setString(1, blockName);
+            statement.setString(2, permission);
+            statement.executeUpdate();
+        }
+    }
+
+    private void updateEntryPermission(String table, long id, String permission) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE " + table + " SET permission = ? WHERE id = ?")) {
+            statement.setString(1, permission);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
+    }
+
+    private void deleteEntry(String table, long id) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement("DELETE FROM " + table + " WHERE id = ?")) {
+            statement.setLong(1, id);
+            statement.executeUpdate();
+        }
+    }
+
+    private List<BorderEntry> getEntries(String table) throws SQLException {
         ensureOpen();
         List<BorderEntry> result = new ArrayList<>();
         String query = "SELECT b.id, b.blockname, b.permission, p.once, p.description "
-                + "FROM plotborder_border b "
+                + "FROM " + table + " b "
                 + "LEFT JOIN plotborder_permissions p ON p.permission = b.permission "
                 + "ORDER BY COALESCE(p.sort_order, 2147483647) ASC, b.blockname COLLATE NOCASE ASC, b.id ASC";
         try (Statement statement = connection.createStatement();

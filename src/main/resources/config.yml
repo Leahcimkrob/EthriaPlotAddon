@@ -16,6 +16,7 @@ command_aliases:
   plotcheck: "check"
   plotinfo: "plotinfo"
   rand: "plotborder border"
+  wand: "plotborder wall"
 
 plotborder:
   # Plotborder-Permissions, die einzelnen Border-Blöcken zugewiesen werden können.

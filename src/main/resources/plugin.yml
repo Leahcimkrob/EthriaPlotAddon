@@ -12,7 +12,7 @@ commands:
     usage: /plotaddon <subcommand>
   plotborder:
     description: Plotborder-Verwaltung
-    usage: /plotborder <border|config border|config permission border>
+    usage: /plotborder <border|wall|config border|config wall|config permission border|config permission wall>
 
 depend:
   - PlotSquared

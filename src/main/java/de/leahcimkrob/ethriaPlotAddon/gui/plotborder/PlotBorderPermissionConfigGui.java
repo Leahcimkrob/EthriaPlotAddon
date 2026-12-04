@@ -39,9 +39,9 @@ public final class PlotBorderPermissionConfigGui {
         this.displayItemFactory = Objects.requireNonNull(displayItemFactory);
     }
 
-    public void openAdmin(Player player, List<PermissionEntry> entries) {
+    public void openAdmin(Player player, List<PermissionEntry> entries, String type) {
         int rows = clamp(gui.getInt("permission.rows", 6), 2, 6);
-        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_permission_admin_title"));
+        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("wall".equals(type) ? "wall_permission_admin_title" : "border_permission_admin_title"));
         int perPage = (rows - 1) * 9;
         for (int i = 0; i < Math.min(perPage, entries.size()); i++) {
             PermissionEntry entry = entries.get(i);
@@ -71,9 +71,9 @@ public final class PlotBorderPermissionConfigGui {
         player.openInventory(inventory);
     }
 
-    public void openSelection(Player player, Material material, List<String> permissions, String selected, int page) {
+    public void openSelection(Player player, Material material, List<String> permissions, String selected, int page, String type) {
         int rows = clamp(gui.getInt("permission.rows", 6), 2, 6);
-        String titleKey = gui.getString("permission.title-message", "border_permission_title");
+        String titleKey = "wall".equals(type) ? "wall_permission_title" : gui.getString("permission.title-message", "border_permission_title");
         Inventory inventory = Bukkit.createInventory(null, rows * 9, component(titleKey));
         int pageSize = (rows - 1) * 9;
         int start = Math.max(0, page) * pageSize;

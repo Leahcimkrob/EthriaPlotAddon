@@ -84,7 +84,8 @@ public class SubcommandManager {
         }
 
         // The player-facing border list is public; only its config editor is admin-only.
-        if (name.equalsIgnoreCase("plotborder") && args.length == 1 && args[0].equalsIgnoreCase("border")) {
+        if (name.equalsIgnoreCase("plotborder") && args.length == 1
+                && (args[0].equalsIgnoreCase("border") || args[0].equalsIgnoreCase("wall"))) {
             return executor.execute(player, args);
         }
 

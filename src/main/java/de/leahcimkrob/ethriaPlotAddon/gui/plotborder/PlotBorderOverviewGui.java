@@ -38,9 +38,9 @@ public final class PlotBorderOverviewGui {
         this.buttonFactory = Objects.requireNonNull(buttonFactory);
     }
 
-    public void openAdmin(Player player, List<BorderEntry> borders, int page) {
+    public void openAdmin(Player player, List<BorderEntry> borders, int page, String type) {
         int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
-        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_admin_title"));
+        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("wall".equals(type) ? "wall_admin_title" : "border_admin_title"));
         int pageSize = (rows - 1) * 9;
         int start = Math.max(0, page) * pageSize;
         for (int i = start; i < Math.min(start + pageSize, borders.size()); i++) {
@@ -73,11 +73,11 @@ public final class PlotBorderOverviewGui {
         player.openInventory(inventory);
     }
 
-    public void openPlayer(Player player, List<BorderEntry> borders, int page) {
+    public void openPlayer(Player player, List<BorderEntry> borders, int page, String type) {
         int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
-        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("border_player_title"));
+        Inventory inventory = Bukkit.createInventory(null, rows * 9, component("wall".equals(type) ? "wall_player_title" : "border_player_title"));
         List<BorderEntry> permittedBorders = borders.stream()
-                .filter(entry -> player.hasPermission("plotborder.border.Admin") || player.hasPermission(entry.permission()))
+                .filter(entry -> player.hasPermission("plotborder." + type + ".Admin") || player.hasPermission(entry.permission()))
                 .toList();
         int pageSize = (rows - 1) * 9;
         int start = Math.max(0, page) * pageSize;

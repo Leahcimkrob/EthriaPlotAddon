@@ -16,6 +16,7 @@ public final class PlotBorderTabCompleter implements TabCompleter {
             String prefix = args[0].toLowerCase(java.util.Locale.ROOT);
             java.util.ArrayList<String> options = new java.util.ArrayList<>();
             if ("border".startsWith(prefix)) options.add("border");
+            if ("wall".startsWith(prefix)) options.add("wall");
             if (player.hasPermission("ethriaplotaddon.plotborder.config") && "config".startsWith(prefix)) options.add("config");
             if (player.hasPermission("ethriaplotaddon.plotborder.translations") && "translations".startsWith(prefix)) options.add("translations");
             return options;
@@ -23,14 +24,15 @@ public final class PlotBorderTabCompleter implements TabCompleter {
         if (args.length == 2 && args[0].equalsIgnoreCase("config")
                 && player.hasPermission("ethriaplotaddon.plotborder.config")) {
             String prefix = args[1].toLowerCase(java.util.Locale.ROOT);
-            return List.of("border", "permission").stream()
+            return List.of("border", "wall", "permission").stream()
                     .filter(option -> option.startsWith(prefix)).toList();
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("config")
                 && args[1].equalsIgnoreCase("permission")
                 && player.hasPermission("ethriaplotaddon.plotborder.config")
-                && "border".startsWith(args[2].toLowerCase(java.util.Locale.ROOT))) {
-            return List.of("border");
+                && List.of("border", "wall").stream().anyMatch(option -> option.startsWith(args[2].toLowerCase(java.util.Locale.ROOT)))) {
+            return List.of("border", "wall").stream()
+                    .filter(option -> option.startsWith(args[2].toLowerCase(java.util.Locale.ROOT))).toList();
         }
         return List.of();
     }
