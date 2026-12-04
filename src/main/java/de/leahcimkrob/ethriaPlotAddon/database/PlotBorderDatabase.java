@@ -487,6 +487,37 @@ public final class PlotBorderDatabase implements AutoCloseable {
         }
     }
 
+    public synchronized List<PurchaseLogEntry> getPurchaseLog(String playerName) throws SQLException {
+        ensureOpen();
+        List<PurchaseLogEntry> entries = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT block_type, block_id, player_uuid, player_name, datetimebuy, used, datetimeused, "
+                        + "CASE WHEN block_type = 'wall' THEN (SELECT blockname FROM plotborder_wall WHERE id = block_id) "
+                        + "ELSE (SELECT blockname FROM plotborder_border WHERE id = block_id) END AS block_name "
+                        + "FROM plotborder_buy WHERE LOWER(player_name) = LOWER(?) "
+                        + "ORDER BY used DESC, datetimeused DESC, datetimebuy DESC, id DESC")) {
+            statement.setString(1, playerName);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) entries.add(new PurchaseLogEntry(rows.getString("block_type"),
+                        rows.getLong("block_id"), rows.getString("player_uuid"), rows.getString("player_name"),
+                        rows.getString("datetimebuy"), rows.getBoolean("used"), rows.getString("datetimeused"),
+                        rows.getString("block_name")));
+            }
+        }
+        return entries;
+    }
+
+    /** Deletes used shop records whose usage timestamp is more than 30 days old. */
+    public synchronized int deleteUsedPurchasesOlderThan30Days() throws SQLException {
+        ensureOpen();
+        String cutoff = mysql
+                ? "datetimeused < CURRENT_TIMESTAMP - INTERVAL 30 DAY"
+                : "datetime(datetimeused) < datetime('now', '-30 days')";
+        try (Statement statement = connection.createStatement()) {
+            return statement.executeUpdate("DELETE FROM plotborder_buy WHERE used = TRUE AND datetimeused IS NOT NULL AND " + cutoff);
+        }
+    }
+
     public synchronized boolean hasAnyPurchase(String blockType, long blockId, java.util.UUID playerId) throws SQLException {
         ensureOpen();
         try (PreparedStatement statement = connection.prepareStatement(
@@ -560,6 +591,8 @@ public final class PlotBorderDatabase implements AutoCloseable {
 
     public record BorderEntry(long id, String blockName, String permission, java.math.BigDecimal price, boolean once, String description) { }
     public record PermissionEntry(long id, String permission, String displayItem, String description, boolean once, int sortOrder) { }
+    public record PurchaseLogEntry(String blockType, long blockId, String playerUuid, String playerName,
+                                   String datetimeBuy, boolean used, String datetimeUsed, String blockName) { }
 
     @Override
     public synchronized void close() {

@@ -53,6 +53,8 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private final ItemSwapGui itemSwapGui;
     private final PlotBorderConvert convertCommand;
     private final PlotBorderReload reloadCommand;
+    private final PlotBorderLog logCommand;
+    private final PlotBorderCleanUsed cleanUsedCommand;
     private final NamespacedKey actionKey;
     private final NamespacedKey materialKey;
     private final NamespacedKey permissionKey;
@@ -80,6 +82,8 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         this.itemSwapGui = new ItemSwapGui(plugin);
         this.convertCommand = new PlotBorderConvert(plugin);
         this.reloadCommand = new PlotBorderReload(plugin);
+        this.logCommand = new PlotBorderLog(plugin);
+        this.cleanUsedCommand = new PlotBorderCleanUsed(plugin);
         this.actionKey = new NamespacedKey(plugin, "plotborder_action");
         this.materialKey = new NamespacedKey(plugin, "plotborder_material");
         this.permissionKey = new NamespacedKey(plugin, "plotborder_permission");
@@ -161,10 +165,19 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             if (player.hasPermission(PlotBorderConvert.PERMISSION)) {
                 player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_convert"));
             }
+            if (player.hasPermission(PlotBorderCleanUsed.PERMISSION)) {
+                player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_clean_used"));
+            }
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             return reloadCommand.execute(player);
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("log")) {
+            return logCommand.execute(player, java.util.Arrays.copyOfRange(args, 1, args.length));
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("clean-used")) {
+            return cleanUsedCommand.execute(player, java.util.Arrays.copyOfRange(args, 1, args.length));
         }
         if (args.length == 1 && (args[0].equalsIgnoreCase("buy-confirm") || args[0].equalsIgnoreCase("buy-cancel"))) {
             return handlePurchaseConfirmation(player, args[0].equalsIgnoreCase("buy-confirm") ? "confirm" : "cancel");

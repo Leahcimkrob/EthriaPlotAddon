@@ -21,6 +21,8 @@ public final class PlotBorderTabCompleter implements TabCompleter {
             if (player.hasPermission(PlotBorderConvert.PERMISSION) && "convert".startsWith(prefix)) options.add("convert");
             if (player.hasPermission("ethriaplotaddon.plotborder.config") && "config".startsWith(prefix)) options.add("config");
             if (player.hasPermission("ethriaplotaddon.plotborder.config") && "reload".startsWith(prefix)) options.add("reload");
+            if (player.hasPermission(PlotBorderLog.PERMISSION) && "log".startsWith(prefix)) options.add("log");
+            if (player.hasPermission(PlotBorderCleanUsed.PERMISSION) && "clean-used".startsWith(prefix)) options.add("clean-used");
             if (player.hasPermission("ethriaplotaddon.plotborder.translations") && "translations".startsWith(prefix)) options.add("translations");
             return options;
         }
@@ -28,6 +30,12 @@ public final class PlotBorderTabCompleter implements TabCompleter {
                 && player.hasPermission(PlotBorderConvert.PERMISSION)) {
             return List.of("sqlite", "mysql").stream()
                     .filter(option -> option.startsWith(args[1].toLowerCase(java.util.Locale.ROOT))).toList();
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("log")
+                && player.hasPermission(PlotBorderLog.PERMISSION)) {
+            String prefix = args[1].toLowerCase(java.util.Locale.ROOT);
+            return org.bukkit.Bukkit.getOnlinePlayers().stream().map(org.bukkit.entity.Player::getName)
+                    .filter(name -> name.toLowerCase(java.util.Locale.ROOT).startsWith(prefix)).toList();
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("convert")
                 && player.hasPermission(PlotBorderConvert.PERMISSION)) {

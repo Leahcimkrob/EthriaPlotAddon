@@ -88,7 +88,8 @@ public class SubcommandManager {
                 && (args[0].equalsIgnoreCase("border") || args[0].equalsIgnoreCase("wall")
                 || args[0].equalsIgnoreCase("convert")
                 || args[0].equalsIgnoreCase("buy-confirm") || args[0].equalsIgnoreCase("buy-cancel")
-                || args[0].equalsIgnoreCase("help"))) {
+                || args[0].equalsIgnoreCase("help") || args[0].equalsIgnoreCase("log")
+                || args[0].equalsIgnoreCase("clean-used"))) {
             return executor.execute(player, args);
         }
 
