@@ -15,11 +15,24 @@ public final class PlotBorderTabCompleter implements TabCompleter {
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(java.util.Locale.ROOT);
             java.util.ArrayList<String> options = new java.util.ArrayList<>();
-            if ("border".startsWith(prefix)) options.add("border");
-            if ("wall".startsWith(prefix)) options.add("wall");
+            if (player.hasPermission("ethriaplotaddon.plotborder.use") && "border".startsWith(prefix)) options.add("border");
+            if (player.hasPermission("ethriaplotaddon.plotborder.use") && "wall".startsWith(prefix)) options.add("wall");
+            if ("help".startsWith(prefix)) options.add("help");
+            if (player.hasPermission(PlotBorderConvert.PERMISSION) && "convert".startsWith(prefix)) options.add("convert");
             if (player.hasPermission("ethriaplotaddon.plotborder.config") && "config".startsWith(prefix)) options.add("config");
+            if (player.hasPermission("ethriaplotaddon.plotborder.config") && "reload".startsWith(prefix)) options.add("reload");
             if (player.hasPermission("ethriaplotaddon.plotborder.translations") && "translations".startsWith(prefix)) options.add("translations");
             return options;
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("convert")
+                && player.hasPermission(PlotBorderConvert.PERMISSION)) {
+            return List.of("sqlite", "mysql").stream()
+                    .filter(option -> option.startsWith(args[1].toLowerCase(java.util.Locale.ROOT))).toList();
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("convert")
+                && player.hasPermission(PlotBorderConvert.PERMISSION)) {
+            return List.of("sqlite", "mysql").stream()
+                    .filter(option -> option.startsWith(args[2].toLowerCase(java.util.Locale.ROOT))).toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("config")
                 && player.hasPermission("ethriaplotaddon.plotborder.config")) {

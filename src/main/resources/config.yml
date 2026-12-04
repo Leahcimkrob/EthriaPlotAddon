@@ -18,27 +18,8 @@ command_aliases:
   rand: "plotborder border"
   wand: "plotborder wall"
 
-plotborder:
-  # Plotborder-Permissions, die einzelnen Border-Blöcken zugewiesen werden können.
-  permissions:
-    - plotborder.border.Neuling
-    - plotborder.border.Gold
-    - plotborder.border.Platin
-    - plotborder.border.Diamant
-    - plotborder.border.Legende
-    - plotborder.border.Silicium
-    - plotborder.border.Plutonium
-    - plotborder.border.Verwaltung
-    - plotborder.border.Once
-    - plotborder.wall.Neuling
-    - plotborder.wall.Gold
-    - plotborder.wall.Platin
-    - plotborder.wall.Diamant
-    - plotborder.wall.Legende
-    - plotborder.wall.Silicium
-    - plotborder.wall.Plutonium
-    - plotborder.wall.Verwaltung
-    - plotborder.wall.Once
+
+
 
 # Erweiterte Einstellungen
 settings:

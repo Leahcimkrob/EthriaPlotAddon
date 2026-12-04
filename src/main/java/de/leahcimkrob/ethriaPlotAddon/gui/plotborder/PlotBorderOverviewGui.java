@@ -55,14 +55,15 @@ public final class PlotBorderOverviewGui {
             for (String line : plugin.getMessageManager().getRawMessageList("border_admin_item_lore")) {
                 lore.add(MINI.deserialize(line
                         .replace("<permission>", escape(entry.permission()))
+                        .replace("<price>", entry.price() == null ? "nicht gesetzt" : entry.price().stripTrailingZeros().toPlainString())
                                 .replace("<once>", entry.once()
                                 ? plugin.getMessageManager().getRawMessage("border_once_yes")
                                 : plugin.getMessageManager().getRawMessage("border_once_no"))));
             }
             meta.lore(lore);
+            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_entry_id"),
                     PersistentDataType.LONG, entry.id());
-            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             item.setItemMeta(meta);
             inventory.setItem(i - start, item);
         }
@@ -77,12 +78,28 @@ public final class PlotBorderOverviewGui {
         int rows = clamp(gui.getInt("overview.rows", 6), 2, 6);
         Inventory inventory = Bukkit.createInventory(null, rows * 9, component("wall".equals(type) ? "wall_player_title" : "border_player_title"));
         List<BorderEntry> permittedBorders = borders.stream()
-                .filter(entry -> player.hasPermission("plotborder." + type + ".Admin") || player.hasPermission(entry.permission()))
+                .filter(entry -> player.hasPermission("plotborder." + type + ".admin")
+                        || player.hasPermission(entry.permission())
+                        || (entry.permission().toLowerCase(java.util.Locale.ROOT).endsWith(".adminshop")
+                        && entry.price() != null))
                 .toList();
+        java.util.Set<Long> purchasedIds = new java.util.HashSet<>();
+        try {
+            for (BorderEntry entry : permittedBorders) {
+                if (entry.permission().toLowerCase(java.util.Locale.ROOT).endsWith(".adminshop") && entry.price() != null
+                        && plugin.getPlotBorderDatabase().hasPurchase(type, entry.id(), player.getUniqueId())) {
+                    purchasedIds.add(entry.id());
+                }
+            }
+        } catch (java.sql.SQLException exception) {
+            plugin.getLogger().warning("Plotborder-Kaufstatus konnte nicht für die Lore geladen werden: " + exception.getMessage());
+        }
         int pageSize = (rows - 1) * 9;
         int start = Math.max(0, page) * pageSize;
         for (int i = start; i < Math.min(start + pageSize, permittedBorders.size()); i++) {
             BorderEntry entry = permittedBorders.get(i);
+            boolean adminShop = entry.permission().toLowerCase(java.util.Locale.ROOT).endsWith(".adminshop");
+            boolean bought = purchasedIds.contains(entry.id());
             Material material = material(entry.blockName());
             if (material == null) material = Material.STONE;
             ItemStack item = new ItemStack(displayIcon(entry.blockName(), material));
@@ -93,9 +110,21 @@ public final class PlotBorderOverviewGui {
                 lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_permission_description")
                         .replace("<description>", entry.description())));
             }
-            lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_item_lore")));
+            if (adminShop) {
+                String shopDescriptionKey = bought ? "border_shop_purchased_description" : "border_shop_default_description";
+                lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage(shopDescriptionKey)));
+            }
+            if (adminShop && !bought && entry.price() != null) {
+                lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_shop_price")
+                        .replace("<price>", entry.price().stripTrailingZeros().toPlainString())));
+            }
+            String actionLoreKey = adminShop && !bought && entry.price() != null
+                    ? "border_shop_click_to_buy" : "border_item_lore";
+            lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage(actionLoreKey)));
             meta.lore(lore);
             meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
+            meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_entry_id"),
+                    PersistentDataType.LONG, entry.id());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_permission"),
                     PersistentDataType.STRING, entry.permission());
             item.setItemMeta(meta);

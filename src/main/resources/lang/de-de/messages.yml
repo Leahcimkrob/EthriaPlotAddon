@@ -37,8 +37,10 @@ messages:
   border_admin_deleted: "<yellow>Block wurde aus der Plotborder-Liste gelöscht."
   border_admin_item_lore:
     - "<gray>Permission: <yellow><permission></yellow>"
+    - "<gray>Preis: <gold><price></gold>"
     - ""
     - "<green>Linksklick: Permission bearbeiten"
+    - "<gold>Shift-Linksklick: Preis bearbeiten"
     - "<red>Shift-Rechtsklick: Block löschen"
   border_permission_none: "<yellow>Wähle mindestens eine Permission aus."
   border_permission_admin_lore:
@@ -48,6 +50,11 @@ messages:
     - "<yellow>Rechtsklick: Item in der Hand als Symbol setzen"
     - "<red>Shift-Rechtsklick: Permission löschen"
   border_permission_description: "<gray>Bemerkung: </gray><description>"
+  border_shop_default_description: "<gray><dark_red>Der Block muss erst gekauft werden</dark_red>"
+  border_shop_purchased_description: "<gray>Du kannst den Block jetzt nutzen."
+  border_shop_price: "<gray>Preis: <gold><price></gold>"
+  border_shop_click_to_buy: "<gray>Klicken, um diesen Block zu kaufen"
+  border_shop_confirm: "<yellow>Möchtest du <gold><block></gold> für <gold><price> <currency></gold> kaufen?"
   border_permission_once_suffix: "<gray>- einmalig"
   border_permission_item_missing: "<red>Halte das gewünschte Symbol-Item in der Haupthand."
   border_permission_item_changed: "<green>Symbol-Item für die Permission wurde geändert."
@@ -55,6 +62,13 @@ messages:
   border_permission_saved: "<green>Permission gespeichert."
   border_permission_deleted: "<yellow>Permission gelöscht."
   border_item_lore: "<gray>Klicken, um diesen Plotrand zu setzen"
+  plotborder_help_title: "<gold>=== Plotborder Hilfe ==="
+  plotborder_help_border: "<yellow>/plotborder border <gray>- Plotrand ändern"
+  plotborder_help_wall: "<yellow>/plotborder wall <gray>- Plotwand ändern"
+  plotborder_help_aliases: "<gray>Aliase: /rand (Border), /wand (Wall)"
+  plotborder_help_config: "<yellow>/plotborder config <border|wall|permission> <gray>- Einstellungen verwalten"
+  plotborder_help_reload: "<yellow>/plotborder reload <gray>- Sprachdateien, Blockliste und GUI neu laden"
+  plotborder_help_convert: "<yellow>/plotborder convert <sqlite|mysql> <sqlite|mysql> <gray>- Datenbank konvertieren"
 
   # Plotinfo
   plotinfo_usage: "<red>Verwendung: <usage>"

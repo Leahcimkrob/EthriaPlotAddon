@@ -12,7 +12,7 @@ commands:
     usage: /plotaddon <subcommand>
   plotborder:
     description: Plotborder-Verwaltung
-    usage: /plotborder <border|wall|config border|config wall|config permission border|config permission wall>
+    usage: /plotborder <border|wall|config border|config wall|config permission border|config permission wall|convert <sqlite|mysql> <sqlite|mysql>>
 
 depend:
   - PlotSquared
@@ -20,6 +20,7 @@ depend:
 
 softdepend:
   - LuckPerms
+  - Vault
 
 
 permissions:
@@ -80,8 +81,13 @@ permissions:
     description: Darf Plotborder verwalten
     default: op
     children:
+      ethriaplotaddon.plotborder.use: true
       ethriaplotaddon.plotborder.config: true
       ethriaplotaddon.plotborder.translations: true
+
+  ethriaplotaddon.plotborder.use:
+    description: Darf Plotborder und Plotwand ansehen und ändern
+    default: false
 
   ethriaplotaddon.plotborder.translations:
     description: Darf die deutschen Minecraft-Blocknamen aktualisieren
@@ -164,3 +170,7 @@ permissions:
   ethriaplotaddon.plotborder.config:
     description: Darf die Plotborder-Konfiguration verwalten
     default: false
+
+  ethriaplotaddon.plotborder.admin:
+    description: Darf die Plotborder-Datenbank konvertieren
+    default: op

@@ -11,7 +11,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -60,13 +59,60 @@ public final class PlotBorderDatabase implements AutoCloseable {
                 settings.getBoolean("mysql.useSSL", false));
     }
 
+    public synchronized void convertBetween(String from, String to) throws SQLException {
+        ensureOpen();
+        boolean sourceIsMysql = from.equalsIgnoreCase("mysql");
+        if (sourceIsMysql != mysql) throw new SQLException("Source type does not match the active PlotBorder database.");
+        File settingsFile = new File(plugin.getDataFolder(), "database/plotborder_db.yml");
+        FileConfiguration settings = YamlConfiguration.loadConfiguration(settingsFile);
+        PlotBorderDatabase destination = new PlotBorderDatabase(plugin);
+        destination.mysql = to.equalsIgnoreCase("mysql");
+        destination.connection = destination.mysql ? destination.openMysql(settings) : destination.openSqlite(settings);
+        try (destination; Statement sourceStatement = connection.createStatement()) {
+            destination.createTable();
+            boolean previousAutoCommit = destination.connection.getAutoCommit();
+            destination.connection.setAutoCommit(false);
+            try {
+                for (String table : List.of("plotborder_border", "plotborder_wall", "plotborder_permissions", "plotborder_translations", "plotborder_buy")) {
+                    try (Statement delete = destination.connection.createStatement()) {
+                        delete.executeUpdate("DELETE FROM " + table);
+                    }
+                    try (ResultSet rows = sourceStatement.executeQuery("SELECT * FROM " + table)) {
+                        var metadata = rows.getMetaData();
+                        int columns = metadata.getColumnCount();
+                        List<String> columnNames = new ArrayList<>();
+                        for (int i = 1; i <= columns; i++) columnNames.add(metadata.getColumnName(i));
+                        String placeholders = String.join(",", java.util.Collections.nCopies(columns, "?"));
+                        String insertSql = "INSERT INTO " + table + "(" + String.join(",", columnNames)
+                                + ") VALUES(" + placeholders + ")";
+                        try (PreparedStatement insert = destination.connection.prepareStatement(insertSql)) {
+                            while (rows.next()) {
+                                for (int i = 1; i <= columns; i++) insert.setObject(i, rows.getObject(i));
+                                insert.addBatch();
+                            }
+                            insert.executeBatch();
+                        }
+                    }
+                }
+                destination.connection.commit();
+            } catch (SQLException exception) {
+                destination.connection.rollback();
+                throw exception;
+            } finally {
+                destination.connection.setAutoCommit(previousAutoCommit);
+            }
+        }
+    }
+
     private void createTable() throws SQLException {
         String id = mysql ? "BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
         String text = mysql ? "VARCHAR(255)" : "TEXT";
+        String price = "DECIMAL(19,4)";
         String table = "CREATE TABLE IF NOT EXISTS plotborder_border ("
                 + "id " + id + ","
                 + "blockname " + text + " NOT NULL,"
-                + "permission " + text + " NOT NULL"
+                + "permission " + text + " NOT NULL,"
+                + "price " + price
                 + ")" + (mysql ? " ENGINE=InnoDB" : "");
         try (Statement statement = connection.createStatement()) {
             statement.execute(table);
@@ -81,8 +127,24 @@ public final class PlotBorderDatabase implements AutoCloseable {
             statement.execute("CREATE TABLE IF NOT EXISTS plotborder_wall ("
                     + "id " + id + ","
                     + "blockname " + text + " NOT NULL,"
-                    + "permission " + text + " NOT NULL"
+                    + "permission " + text + " NOT NULL,"
+                    + "price " + price
                     + ")" + (mysql ? " ENGINE=InnoDB" : ""));
+            statement.execute("CREATE TABLE IF NOT EXISTS plotborder_buy ("
+                    + "id " + id + ","
+                    + "block_type " + (mysql ? "VARCHAR(16)" : "TEXT") + " NOT NULL,"
+                    + "block_id BIGINT NOT NULL,"
+                    + "player_uuid " + (mysql ? "VARCHAR(36)" : "TEXT") + " NOT NULL,"
+                    + "player_name " + (mysql ? "VARCHAR(16)" : "TEXT") + " NOT NULL,"
+                    + "datetimebuy " + (mysql ? "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP" : "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP") + ","
+                    + "used BOOLEAN NOT NULL DEFAULT FALSE,"
+                    + "datetimeused " + (mysql ? "TIMESTAMP NULL" : "TEXT NULL")
+                    + ")" + (mysql ? " ENGINE=InnoDB" : ""));
+            ensureBuyColumn(statement, "datetimebuy", mysql ? "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP" : "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP");
+            ensureBuyColumn(statement, "used", "BOOLEAN NOT NULL DEFAULT FALSE");
+            ensureBuyColumn(statement, "datetimeused", mysql ? "TIMESTAMP NULL" : "TEXT NULL");
+            ensureBlockPriceColumn(statement, "plotborder_border");
+            ensureBlockPriceColumn(statement, "plotborder_wall");
             ensurePermissionOnceColumn(statement);
             ensurePermissionDescriptionColumn(statement);
             statement.execute("CREATE TABLE IF NOT EXISTS plotborder_translations ("
@@ -105,6 +167,26 @@ public final class PlotBorderDatabase implements AutoCloseable {
     private void ensurePermissionOnceColumn(Statement statement) throws SQLException {
         try {
             statement.execute("ALTER TABLE plotborder_permissions ADD COLUMN once BOOLEAN NOT NULL DEFAULT FALSE");
+        } catch (SQLException exception) {
+            String message = exception.getMessage();
+            if (message == null || !(message.toLowerCase(Locale.ROOT).contains("duplicate")
+                    || message.toLowerCase(Locale.ROOT).contains("already exists"))) throw exception;
+        }
+    }
+
+    private void ensureBlockPriceColumn(Statement statement, String table) throws SQLException {
+        try {
+            statement.execute("ALTER TABLE " + table + " ADD COLUMN price DECIMAL(19,4)");
+        } catch (SQLException exception) {
+            String message = exception.getMessage();
+            if (message == null || !(message.toLowerCase(Locale.ROOT).contains("duplicate")
+                    || message.toLowerCase(Locale.ROOT).contains("already exists"))) throw exception;
+        }
+    }
+
+    private void ensureBuyColumn(Statement statement, String column, String definition) throws SQLException {
+        try {
+            statement.execute("ALTER TABLE plotborder_buy ADD COLUMN " + column + " " + definition);
         } catch (SQLException exception) {
             String message = exception.getMessage();
             if (message == null || !(message.toLowerCase(Locale.ROOT).contains("duplicate")
@@ -184,6 +266,10 @@ public final class PlotBorderDatabase implements AutoCloseable {
         }
     }
 
+    public synchronized void updateBorderPrice(long id, java.math.BigDecimal price) throws SQLException {
+        updateEntryPrice("plotborder_border", id, price);
+    }
+
     public synchronized void deleteBorder(long id) throws SQLException {
         ensureOpen();
         try (PreparedStatement statement = connection.prepareStatement("DELETE FROM plotborder_border WHERE id = ?")) {
@@ -202,6 +288,20 @@ public final class PlotBorderDatabase implements AutoCloseable {
 
     public synchronized void updateWallPermission(long id, String permission) throws SQLException {
         updateEntryPermission("plotborder_wall", id, permission);
+    }
+
+    public synchronized void updateWallPrice(long id, java.math.BigDecimal price) throws SQLException {
+        updateEntryPrice("plotborder_wall", id, price);
+    }
+
+    private void updateEntryPrice(String table, long id, java.math.BigDecimal price) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE " + table + " SET price = ? WHERE id = ?")) {
+            if (price == null) statement.setNull(1, java.sql.Types.DECIMAL);
+            else statement.setBigDecimal(1, price);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
     }
 
     public synchronized void deleteWall(long id) throws SQLException {
@@ -243,7 +343,7 @@ public final class PlotBorderDatabase implements AutoCloseable {
     private List<BorderEntry> getEntries(String table) throws SQLException {
         ensureOpen();
         List<BorderEntry> result = new ArrayList<>();
-        String query = "SELECT b.id, b.blockname, b.permission, p.once, p.description "
+        String query = "SELECT b.id, b.blockname, b.permission, b.price, p.once, p.description "
                 + "FROM " + table + " b "
                 + "LEFT JOIN plotborder_permissions p ON p.permission = b.permission "
                 + "ORDER BY COALESCE(p.sort_order, 2147483647) ASC, b.blockname COLLATE NOCASE ASC, b.id ASC";
@@ -251,7 +351,7 @@ public final class PlotBorderDatabase implements AutoCloseable {
              ResultSet rows = statement.executeQuery(query)) {
             while (rows.next()) {
                 result.add(new BorderEntry(rows.getLong("id"), rows.getString("blockname"),
-                        rows.getString("permission"), rows.getBoolean("once"), rows.getString("description")));
+                        rows.getString("permission"), rows.getBigDecimal("price"), rows.getBoolean("once"), rows.getString("description")));
             }
         }
         return result;
@@ -286,11 +386,40 @@ public final class PlotBorderDatabase implements AutoCloseable {
 
     public synchronized void updatePermission(long id, String permission, String description) throws SQLException {
         ensureOpen();
-        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET permission = ?, description = ? WHERE id = ?")) {
-            statement.setString(1, permission);
-            statement.setString(2, description == null || description.isBlank() ? null : description.strip());
-            statement.setLong(3, id);
-            statement.executeUpdate();
+        String oldPermission;
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT permission FROM plotborder_permissions WHERE id = ?")) {
+            select.setLong(1, id);
+            try (ResultSet row = select.executeQuery()) {
+                if (!row.next()) throw new SQLException("PlotBorder permission entry not found: " + id);
+                oldPermission = row.getString("permission");
+            }
+        }
+
+        boolean previousAutoCommit = connection.getAutoCommit();
+        connection.setAutoCommit(false);
+        try {
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE plotborder_permissions SET permission = ?, description = ? WHERE id = ?")) {
+                update.setString(1, permission);
+                update.setString(2, description == null || description.isBlank() ? null : description.strip());
+                update.setLong(3, id);
+                update.executeUpdate();
+            }
+            for (String table : List.of("plotborder_border", "plotborder_wall")) {
+                try (PreparedStatement updateBlocks = connection.prepareStatement(
+                        "UPDATE " + table + " SET permission = ? WHERE permission = ?")) {
+                    updateBlocks.setString(1, permission);
+                    updateBlocks.setString(2, oldPermission);
+                    updateBlocks.executeUpdate();
+                }
+            }
+            connection.commit();
+        } catch (SQLException exception) {
+            connection.rollback();
+            throw exception;
+        } finally {
+            connection.setAutoCommit(previousAutoCommit);
         }
     }
 
@@ -304,11 +433,86 @@ public final class PlotBorderDatabase implements AutoCloseable {
         return id;
     }
 
+    public synchronized long addPermission(String permission, String description, boolean once, int sortOrder) throws SQLException {
+        long id = addPermission(permission, description, sortOrder);
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE plotborder_permissions SET once = ? WHERE id = ?")) {
+            statement.setBoolean(1, once);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
+        return id;
+    }
+
+    public synchronized boolean hasPurchase(String blockType, long blockId, java.util.UUID playerId) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT 1 FROM plotborder_buy WHERE block_type = ? AND block_id = ? AND player_uuid = ? AND used = FALSE LIMIT 1")) {
+            statement.setString(1, blockType);
+            statement.setLong(2, blockId);
+            statement.setString(3, playerId.toString());
+            try (ResultSet rows = statement.executeQuery()) { return rows.next(); }
+        }
+    }
+
+    public synchronized boolean consumePurchase(String blockType, long blockId, java.util.UUID playerId) throws SQLException {
+        ensureOpen();
+        Long purchaseId = null;
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT id FROM plotborder_buy WHERE block_type = ? AND block_id = ? AND player_uuid = ? AND used = FALSE ORDER BY id ASC LIMIT 1")) {
+            select.setString(1, blockType);
+            select.setLong(2, blockId);
+            select.setString(3, playerId.toString());
+            try (ResultSet row = select.executeQuery()) {
+                if (row.next()) purchaseId = row.getLong(1);
+            }
+        }
+        if (purchaseId == null) return false;
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE plotborder_buy SET used = TRUE, datetimeused = CURRENT_TIMESTAMP WHERE id = ? AND used = FALSE")) {
+            update.setLong(1, purchaseId);
+            return update.executeUpdate() > 0;
+        }
+    }
+
+    public synchronized void recordPurchase(String blockType, long blockId, java.util.UUID playerId,
+                                            String playerName) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO plotborder_buy(block_type, block_id, player_uuid, player_name, datetimebuy, used, datetimeused) VALUES(?,?,?,?,CURRENT_TIMESTAMP,FALSE,NULL)")) {
+            statement.setString(1, blockType);
+            statement.setLong(2, blockId);
+            statement.setString(3, playerId.toString());
+            statement.setString(4, playerName);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized boolean hasAnyPurchase(String blockType, long blockId, java.util.UUID playerId) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT 1 FROM plotborder_buy WHERE block_type = ? AND block_id = ? AND player_uuid = ? AND used = FALSE LIMIT 1")) {
+            statement.setString(1, blockType);
+            statement.setLong(2, blockId);
+            statement.setString(3, playerId.toString());
+            try (ResultSet rows = statement.executeQuery()) { return rows.next(); }
+        }
+    }
+
     public synchronized void togglePermissionOnce(long id) throws SQLException {
         ensureOpen();
         try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE plotborder_permissions SET once = CASE WHEN once THEN FALSE ELSE TRUE END WHERE id = ?")) {
             statement.setLong(1, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public synchronized void setPermissionOnce(long id, boolean once) throws SQLException {
+        ensureOpen();
+        try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE plotborder_permissions SET once = ? WHERE id = ?")) {
+            statement.setBoolean(1, once);
+            statement.setLong(2, id);
             statement.executeUpdate();
         }
     }
@@ -354,7 +558,7 @@ public final class PlotBorderDatabase implements AutoCloseable {
         if (connection == null || connection.isClosed()) throw new SQLException("PlotBorder database is not initialized.");
     }
 
-    public record BorderEntry(long id, String blockName, String permission, boolean once, String description) { }
+    public record BorderEntry(long id, String blockName, String permission, java.math.BigDecimal price, boolean once, String description) { }
     public record PermissionEntry(long id, String permission, String displayItem, String description, boolean once, int sortOrder) { }
 
     @Override

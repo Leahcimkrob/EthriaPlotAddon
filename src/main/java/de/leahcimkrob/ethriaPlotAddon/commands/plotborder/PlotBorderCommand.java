@@ -18,6 +18,7 @@ import io.papermc.paper.registry.data.dialog.input.DialogInput;
 import io.papermc.paper.registry.data.dialog.input.TextDialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.text.event.ClickCallback;
+import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -42,6 +43,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Admin GUI for adding plot border materials to the catalog. */
 public final class PlotBorderCommand implements SubcommandExecutor, Listener {
@@ -49,6 +51,8 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private static final MiniMessage MINI = MiniMessage.miniMessage();
     private final EthriaPlotAddon plugin;
     private final ItemSwapGui itemSwapGui;
+    private final PlotBorderConvert convertCommand;
+    private final PlotBorderReload reloadCommand;
     private final NamespacedKey actionKey;
     private final NamespacedKey materialKey;
     private final NamespacedKey permissionKey;
@@ -68,11 +72,14 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private final Map<UUID, String> originalPermissions = new HashMap<>();
     private final java.util.Set<UUID> permissionGuiTransitions = new java.util.HashSet<>();
     private final java.util.Set<UUID> pendingOnceBorderChanges = new java.util.HashSet<>();
+    private final Map<UUID, PendingPurchase> pendingPurchases = new ConcurrentHashMap<>();
     private FileConfiguration gui;
 
     public PlotBorderCommand(EthriaPlotAddon plugin) {
         this.plugin = plugin;
         this.itemSwapGui = new ItemSwapGui(plugin);
+        this.convertCommand = new PlotBorderConvert(plugin);
+        this.reloadCommand = new PlotBorderReload(plugin);
         this.actionKey = new NamespacedKey(plugin, "plotborder_action");
         this.materialKey = new NamespacedKey(plugin, "plotborder_material");
         this.permissionKey = new NamespacedKey(plugin, "plotborder_permission");
@@ -142,12 +149,43 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
 
     @Override
     public boolean execute(Player player, String[] args) {
+        if (args.length == 0 || (args.length == 1 && args[0].equalsIgnoreCase("help"))) {
+            player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_title"));
+            player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_border"));
+            player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_wall"));
+            player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_aliases"));
+            if (player.hasPermission(PERMISSION)) {
+                player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_config"));
+                player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_reload"));
+            }
+            if (player.hasPermission(PlotBorderConvert.PERMISSION)) {
+                player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_convert"));
+            }
+            return true;
+        }
+        if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
+            return reloadCommand.execute(player);
+        }
+        if (args.length == 1 && (args[0].equalsIgnoreCase("buy-confirm") || args[0].equalsIgnoreCase("buy-cancel"))) {
+            return handlePurchaseConfirmation(player, args[0].equalsIgnoreCase("buy-confirm") ? "confirm" : "cancel");
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("convert")) {
+            return convertCommand.execute(player, java.util.Arrays.copyOfRange(args, 1, args.length));
+        }
         if (args.length == 1 && args[0].equalsIgnoreCase("border")) {
+            if (!player.hasPermission("ethriaplotaddon.plotborder.use")) {
+                player.sendMessage(message("no_permission"));
+                return true;
+            }
             selectedTypes.put(player.getUniqueId(), "border");
             openPlayerOverview(player, 0);
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("wall")) {
+            if (!player.hasPermission("ethriaplotaddon.plotborder.use")) {
+                player.sendMessage(message("no_permission"));
+                return true;
+            }
             selectedTypes.put(player.getUniqueId(), "wall");
             openPlayerOverview(player, 0);
             return true;
@@ -196,7 +234,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
 
     @Override public boolean hasPermission(Player player) { return player.hasPermission(PERMISSION); }
     @Override public String getDescription() { return "Verwaltet Plotborder-Blöcke"; }
-    @Override public String getUsage() { return "/plotborder <border|wall|config border|config wall|config permission border|config permission wall>"; }
+    @Override public String getUsage() { return "/plotborder <border|wall|config border|config wall|config permission border|config permission wall|convert <sqlite|mysql> <sqlite|mysql>>"; }
 
     public void openOverview(Player player, int page) {
         List<BorderEntry> borders;
@@ -212,19 +250,46 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
 
     private List<PermissionEntry> configuredPermissions(String type) throws SQLException {
         String prefix = permissionPrefix(type);
-        List<PermissionEntry> entries = plugin.getPlotBorderDatabase().getPermissions().stream()
-                .filter(entry -> entry.permission().startsWith(prefix))
-                .toList();
-        if (!entries.isEmpty()) return entries;
-        List<String> configured = plugin.getConfig().getStringList("plotborder.permissions").stream()
-                .map(String::trim)
-                .filter(value -> value.startsWith(prefix))
-                .distinct().toList();
-        int order = 0;
-        for (String permission : configured) plugin.getPlotBorderDatabase().addPermission(permission, order++);
+        initializeDefaultPermissions();
         return plugin.getPlotBorderDatabase().getPermissions().stream()
                 .filter(entry -> entry.permission().startsWith(prefix))
                 .toList();
+    }
+
+    private void initializeDefaultPermissions() throws SQLException {
+        if (!plugin.getPlotBorderDatabase().getPermissions().isEmpty()) return;
+        File defaultsFile = new File(plugin.getDataFolder(), "addons/Plotborders/defaultPermission.yml");
+        if (!defaultsFile.exists()) plugin.saveResource("addons/Plotborders/defaultPermission.yml", false);
+        var defaults = YamlConfiguration.loadConfiguration(defaultsFile);
+        List<?> entries = defaults.getList("plotborder.permissions", List.of());
+        int order = 0;
+        for (Object entry : entries) {
+            String permission;
+            boolean once = false;
+            String description = null;
+            if (entry instanceof String value) {
+                permission = value.trim();
+            } else if (entry instanceof Map<?, ?> values) {
+                Object key = values.keySet().stream().findFirst().orElse(null);
+                if (key == null) continue;
+                permission = key.toString().trim();
+                Object optionsObject = values.get(key);
+                if (optionsObject instanceof Map<?, ?> options) {
+                    Object onceValue = options.get("once");
+                    once = onceValue instanceof Boolean bool && bool;
+                    Object descriptionValue = options.get("description");
+                    if (descriptionValue != null) description = descriptionValue.toString();
+                }
+            } else {
+                continue;
+            }
+            if (permission.isBlank()) continue;
+            var existing = plugin.getPlotBorderDatabase().getPermissions().stream()
+                    .filter(saved -> saved.permission().equalsIgnoreCase(permission)).findFirst();
+            if (existing.isEmpty()) {
+                plugin.getPlotBorderDatabase().addPermission(permission, description, once, order++);
+            }
+        }
     }
 
     public void openPermissionAdmin(Player player) {
@@ -295,15 +360,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     }
 
     private void ensureConfiguredPermissions(String type) throws SQLException {
-        String prefix = permissionPrefix(type);
-        java.util.Set<String> stored = plugin.getPlotBorderDatabase().getPermissions().stream()
-                .map(PermissionEntry::permission).collect(java.util.stream.Collectors.toSet());
-        int order = stored.size();
-        for (String permission : plugin.getConfig().getStringList("plotborder.permissions").stream()
-                .map(String::trim).filter(value -> value.startsWith(prefix))
-                .distinct().toList()) {
-            if (stored.add(permission)) plugin.getPlotBorderDatabase().addPermission(permission, order++);
-        }
+        initializeDefaultPermissions();
     }
 
     private void openPermissionMenu(Player player, Material material) {
@@ -420,6 +477,12 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                         player.sendMessage(plugin.getMessageManager().getComponent("border_database_error"));
                     }
                 }
+                return;
+            }
+            if (event.isShiftClick() && event.isLeftClick()) {
+                Long id = clicked.getItemMeta().getPersistentDataContainer().get(
+                        new NamespacedKey(plugin, "plotborder_entry_id"), PersistentDataType.LONG);
+                if (id != null) openBlockPriceDialog(player, id);
                 return;
             }
             if (event.isLeftClick()) {
@@ -544,7 +607,9 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             if (action != null && action.startsWith("player-next:")) openPlayerOverview(player, Integer.parseInt(action.substring(12)));
             else if (action != null && action.startsWith("player-prev:")) openPlayerOverview(player, Integer.parseInt(action.substring(12)));
             else if ("close".equals(action)) player.closeInventory();
-            else if (event.isLeftClick()) applySelectedBorder(player, clicked);
+            else if (event.isLeftClick()) {
+                if (!beginPurchaseIfNeeded(player, clicked)) applySelectedBorder(player, clicked);
+            }
             return;
         }
         if (title.equals(plain(typeComponent(player, "border_permission_title", "wall_permission_title")))) {
@@ -606,6 +671,56 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             ItemStack item = event.getCurrentItem();
             if (item != null && item.getType().isBlock()) openPermissionMenu(player, item.getType());
         }
+    }
+
+    private void openBlockPriceDialog(Player player, long blockId) {
+        String type = type(player);
+        BorderEntry block;
+        try {
+            block = ("wall".equals(type) ? plugin.getPlotBorderDatabase().getWalls()
+                    : plugin.getPlotBorderDatabase().getBorders()).stream()
+                    .filter(entry -> entry.id() == blockId).findFirst().orElse(null);
+        } catch (SQLException exception) {
+            player.sendMessage(message("border_database_error"));
+            return;
+        }
+        if (block == null) return;
+        String initialPrice = block.price() == null ? "" : block.price().stripTrailingZeros().toPlainString();
+        Dialog dialog = Dialog.create(builder -> builder.empty()
+                .base(DialogBase.builder(Component.text("Blockpreis festlegen"))
+                        .inputs(List.of(DialogInput.text("price", 300, Component.text("Preis (leer = keiner)"),
+                                false, initialPrice, 32, TextDialogInput.MultilineOptions.create(null, 40))))
+                        .canCloseWithEscape(true).build())
+                .type(DialogType.confirmation(
+                        ActionButton.create(Component.text("Speichern"), null, 150,
+                                DialogAction.customClick((response, audience) -> {
+                                    if (!(audience instanceof Player clicker)) return;
+                                    String input = response.getText("price");
+                                    java.math.BigDecimal price = null;
+                                    if (input != null && !input.isBlank()) {
+                                        try {
+                                            price = new java.math.BigDecimal(input.strip().replace(',', '.'));
+                                            if (price.signum() < 0 || price.scale() > 4) throw new NumberFormatException();
+                                        } catch (NumberFormatException exception) {
+                                            clicker.sendMessage("§cBitte einen gültigen Preis (maximal 4 Nachkommastellen) eingeben.");
+                                            return;
+                                        }
+                                    }
+                                    try {
+                                        if ("wall".equals(type)) plugin.getPlotBorderDatabase().updateWallPrice(blockId, price);
+                                        else plugin.getPlotBorderDatabase().updateBorderPrice(blockId, price);
+                                        clicker.sendMessage("§aBlockpreis gespeichert.");
+                                        openOverview(clicker, 0);
+                                    } catch (SQLException exception) {
+                                        plugin.getLogger().warning("Plotborder-Blockpreis konnte nicht gespeichert werden: " + exception.getMessage());
+                                        clicker.sendMessage(message("border_database_error"));
+                                    }
+                                }, ClickCallback.Options.builder().uses(1).build())),
+                        ActionButton.create(Component.text("Abbrechen"), null, 150,
+                                DialogAction.customClick((response, audience) -> {
+                                    if (audience instanceof Player clicker) openOverview(clicker, 0);
+                                }, ClickCallback.Options.builder().uses(1).build())))));
+        player.showDialog(dialog);
     }
 
     private ItemStack deserializeDisplayItem(String serialized) {
@@ -853,11 +968,8 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         String materialName = data.get(materialKey, PersistentDataType.STRING);
         if (permission == null || materialName == null) return;
         String type = type(player);
-        boolean admin = player.hasPermission("plotborder." + type + ".Admin");
-        if (!admin && !player.hasPermission(permission)) {
-            player.sendMessage("§cDu hast keine Berechtigung für diesen Plotrand.");
-            return;
-        }
+        boolean admin = player.hasPermission("plotborder." + type + ".admin");
+        boolean permissionGranted = admin || player.hasPermission(permission);
         boolean once;
         try {
             once = plugin.getPlotBorderDatabase().isPermissionOnce(permission);
@@ -866,14 +978,32 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             player.sendMessage(message("border_database_error"));
             return;
         }
-        if (once) {
+        Long blockIdValue = data.get(new NamespacedKey(plugin, "plotborder_entry_id"), PersistentDataType.LONG);
+        long blockId = blockIdValue == null ? -1L : blockIdValue;
+        boolean adminShop = permission.toLowerCase(Locale.ROOT).endsWith(".adminshop");
+        boolean purchased = false;
+        if (!permissionGranted && (once || adminShop) && blockId >= 0) {
+            try {
+                purchased = plugin.getPlotBorderDatabase().hasPurchase(type, blockId, player.getUniqueId());
+            } catch (SQLException exception) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "Plotborder-Kauf konnte nicht geprüft werden", exception);
+                player.sendMessage(message("border_database_error"));
+                return;
+            }
+        }
+        if (!permissionGranted && !purchased) {
+            player.sendMessage("§cDu hast keine Berechtigung oder keinen Kauf für diesen Plotrand.");
+            return;
+        }
+        if (once && !admin && permissionGranted) {
             if (Bukkit.getPluginManager().getPlugin("LuckPerms") == null
                     || !Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) {
                 player.sendMessage("§cLuckPerms ist nicht verfügbar; die einmalige Permission wurde nicht verwendet.");
                 return;
             }
-            if (!pendingOnceBorderChanges.add(player.getUniqueId())) return;
         }
+        if (once && !admin && (permissionGranted || purchased)
+                && !pendingOnceBorderChanges.add(player.getUniqueId())) return;
 
         com.plotsquared.core.plot.Plot plot = de.leahcimkrob.ethriaPlotAddon.integration.PlotSquaredIntegration
                 .getPlayerPlot(player);
@@ -902,7 +1032,22 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                     return;
                 }
             }
-            if (once) {
+            if (purchased) {
+                try {
+                    if (!plugin.getPlotBorderDatabase().consumePurchase(type, blockId, player.getUniqueId())) {
+                        plugin.getLogger().warning("Plotborder-Kauf war nach erfolgreicher Änderung nicht mehr vorhanden: " + player.getUniqueId());
+                    }
+                } catch (SQLException exception) {
+                    plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                            "Plotrand wurde geändert, aber der einmalige Kauf konnte nicht verbraucht werden.", exception);
+                    player.sendMessage("§cPlot-Komponente geändert, aber Kauf konnte nicht verbraucht werden. Bitte Administrator informieren.");
+                    pendingOnceBorderChanges.remove(player.getUniqueId());
+                    return;
+                }
+                pendingOnceBorderChanges.remove(player.getUniqueId());
+                player.sendMessage("§aPlot-Komponente geändert. Der einmalige Kauf wurde verwendet.");
+                player.closeInventory();
+            } else if (once && !admin && permissionGranted) {
                 removeLuckPermsPlayerPermission(player.getUniqueId(), permission, failure -> {
                     pendingOnceBorderChanges.remove(player.getUniqueId());
                     if (!player.isOnline()) return;
@@ -927,6 +1072,110 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             player.sendMessage("§cPlotSquared konnte diese Plot-Komponente nicht setzen.");
         }
     }
+
+    private boolean beginPurchaseIfNeeded(Player player, ItemStack clicked) {
+        var data = clicked.getItemMeta().getPersistentDataContainer();
+        Long blockId = data.get(new NamespacedKey(plugin, "plotborder_entry_id"), PersistentDataType.LONG);
+        String permission = data.get(new NamespacedKey(plugin, "plotborder_permission"), PersistentDataType.STRING);
+        if (blockId == null || permission == null || player.hasPermission("plotborder." + type(player) + ".admin")
+                || player.hasPermission(permission)) return false;
+        try {
+            boolean adminShop = permission.toLowerCase(Locale.ROOT).endsWith(".adminshop");
+            if ((!adminShop && !plugin.getPlotBorderDatabase().isPermissionOnce(permission))
+                    || plugin.getPlotBorderDatabase().hasAnyPurchase(type(player), blockId, player.getUniqueId())) return false;
+            BorderEntry entry = ("wall".equals(type(player)) ? plugin.getPlotBorderDatabase().getWalls()
+                    : plugin.getPlotBorderDatabase().getBorders()).stream()
+                    .filter(candidate -> candidate.id() == blockId).findFirst().orElse(null);
+            if (entry == null || entry.price() == null) return false;
+            if (!vaultEconomy().isPresent()) {
+                player.sendMessage("§cVault mit Economy-Provider ist nicht verfügbar.");
+                return true;
+            }
+            PendingPurchase pending = new PendingPurchase(type(player), blockId, entry.price(), entry.blockName());
+            pendingPurchases.put(player.getUniqueId(), pending);
+            String amount = entry.price().stripTrailingZeros().toPlainString();
+            Material blockMaterial = material(entry.blockName());
+            String blockName = blockMaterial == null ? entry.blockName() : germanMaterialName(blockMaterial);
+            player.sendMessage(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_shop_confirm")
+                    .replace("<block>", blockName)
+                    .replace("<price>", amount)
+                    .replace("<currency>", vaultEconomy().get().currencyNamePlural()))
+                    .append(Component.text(" "))
+                    .append(Component.text("[Bestätigen]", net.kyori.adventure.text.format.NamedTextColor.GREEN)
+                            .clickEvent(ClickEvent.runCommand("/plotborder buy-confirm"))
+                            .hoverEvent(Component.text("Kauf bestätigen")))
+                    .append(Component.text(" ", net.kyori.adventure.text.format.NamedTextColor.GRAY))
+                    .append(Component.text("[Abbrechen]", net.kyori.adventure.text.format.NamedTextColor.RED)
+                            .clickEvent(ClickEvent.runCommand("/plotborder buy-cancel"))
+                            .hoverEvent(Component.text("Kauf abbrechen"))));
+            return true;
+        } catch (SQLException exception) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "Adminshop-Kauf konnte nicht vorbereitet werden", exception);
+            player.sendMessage(message("border_database_error"));
+            return true;
+        }
+    }
+
+    public boolean handlePurchaseConfirmation(Player player, String action) {
+        PendingPurchase pending = pendingPurchases.remove(player.getUniqueId());
+        if (pending == null) {
+            player.sendMessage("§cDu hast keinen offenen Plotborder-Kauf.");
+            return true;
+        }
+        if (action.equalsIgnoreCase("cancel")) {
+            player.sendMessage("§eKauf abgebrochen.");
+            return true;
+        }
+        if (action.equalsIgnoreCase("confirm")) {
+            purchaseBlock(player, pending);
+            return true;
+        }
+        player.sendMessage("§cUnbekannte Aktion.");
+        return true;
+    }
+
+    private void purchaseBlock(Player player, PendingPurchase pending) {
+        var economy = vaultEconomy();
+        if (economy.isEmpty()) {
+            player.sendMessage("§cVault mit Economy-Provider ist nicht verfügbar.");
+            return;
+        }
+        try {
+            if (plugin.getPlotBorderDatabase().hasAnyPurchase(pending.type(), pending.blockId(), player.getUniqueId())) {
+                player.sendMessage("§eDiesen Block hast du bereits gekauft.");
+                return;
+            }
+        } catch (SQLException exception) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "Vorhandener Adminshop-Kauf konnte nicht geprüft werden", exception);
+            player.sendMessage(message("border_database_error"));
+            return;
+        }
+        if (!economy.get().has(player, pending.price().doubleValue())) {
+            player.sendMessage("§cDu hast nicht genug Geld für diesen Kauf.");
+            return;
+        }
+        var response = economy.get().withdrawPlayer(player, pending.price().doubleValue());
+        if (!response.transactionSuccess()) {
+            player.sendMessage("§cDie Abbuchung ist fehlgeschlagen: " + response.errorMessage);
+            return;
+        }
+        try {
+            plugin.getPlotBorderDatabase().recordPurchase(pending.type(), pending.blockId(), player.getUniqueId(), player.getName());
+            player.sendMessage("§aBlock gekauft. Du kannst ihn jetzt einmalig verwenden.");
+        } catch (SQLException exception) {
+            var refund = economy.get().depositPlayer(player, pending.price().doubleValue());
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Kaufdatensatz fehlgeschlagen; Abbuchung wurde zurückerstattet: "
+                    + refund.transactionSuccess(), exception);
+            player.sendMessage("§cDer Kauf konnte nicht gespeichert werden; der Betrag wurde zurückerstattet.");
+        }
+    }
+
+    private java.util.Optional<net.milkbowl.vault.economy.Economy> vaultEconomy() {
+        var registration = Bukkit.getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
+        return registration == null ? java.util.Optional.empty() : java.util.Optional.of(registration.getProvider());
+    }
+
+    private record PendingPurchase(String type, long blockId, java.math.BigDecimal price, String blockName) { }
 
     private void removeLuckPermsPlayerPermission(UUID playerId, String permission,
                                                   java.util.function.Consumer<Throwable> completion) {

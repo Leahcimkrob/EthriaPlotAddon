@@ -1,0 +1,24 @@
+plotborder:
+  # Plotborder-Permissions, die einzelnen Border-Blöcken zugewiesen werden können.
+  # Sie können ingame über /plotborder config permission [wall|border] geändert werden.
+  permissions:
+    - plotborder.border.Neuling
+    - plotborder.border.Gold
+    - plotborder.border.Platin
+    - plotborder.border.Diamant
+    - plotborder.border.Legende
+    - plotborder.border.Team
+    - plotborder.border.Once
+    - plotborder.wall.Neuling
+    - plotborder.wall.Gold
+    - plotborder.wall.Platin
+    - plotborder.wall.Diamant
+    - plotborder.wall.Legende
+    - plotborder.wall.Team
+    # Diese Permissions können im Adminshop gekauft werden.
+    # Der Preis wird separat beim Blockeintrag in der Plotborder-Datenbank gespeichert.
+    # Blöcke bleiben sichtbar, können ohne Kauf aber nicht genutzt werden.
+    - plotborder.border.Adminshop:
+        once: true
+    - plotborder.wall.Adminshop:
+        once: true

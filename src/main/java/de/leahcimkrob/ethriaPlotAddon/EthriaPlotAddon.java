@@ -186,7 +186,7 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
 
         if (commandName.equals("plotborder") || commandName.equals("rand")) {
             if (args.length == 0) {
-                return subcommandManager.executeSubcommand("plotborder", player, new String[]{"border"});
+                return subcommandManager.executeSubcommand("plotborder", player, new String[]{"help"});
             }
             if (args[0].equalsIgnoreCase("translations")) {
                 return subcommandManager.executeSubcommand("bordertranslations", sender, Arrays.copyOfRange(args, 1, args.length));
