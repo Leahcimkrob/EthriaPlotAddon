@@ -62,19 +62,23 @@ public final class PlotBorderDatabase implements AutoCloseable {
     public synchronized void convertBetween(String from, String to) throws SQLException {
         ensureOpen();
         boolean sourceIsMysql = from.equalsIgnoreCase("mysql");
-        if (sourceIsMysql != mysql) throw new SQLException("Source type does not match the active PlotBorder database.");
+        boolean destinationIsMysql = to.equalsIgnoreCase("mysql");
+        if (sourceIsMysql == destinationIsMysql) throw new SQLException("Source and destination database types must differ.");
+        if (destinationIsMysql != mysql) throw new SQLException("Destination type must match the active PlotBorder database.");
         File settingsFile = new File(plugin.getDataFolder(), "database/plotborder_db.yml");
         FileConfiguration settings = YamlConfiguration.loadConfiguration(settingsFile);
-        PlotBorderDatabase destination = new PlotBorderDatabase(plugin);
-        destination.mysql = to.equalsIgnoreCase("mysql");
-        destination.connection = destination.mysql ? destination.openMysql(settings) : destination.openSqlite(settings);
-        try (destination; Statement sourceStatement = connection.createStatement()) {
-            destination.createTable();
-            boolean previousAutoCommit = destination.connection.getAutoCommit();
-            destination.connection.setAutoCommit(false);
+        PlotBorderDatabase source = new PlotBorderDatabase(plugin);
+        source.mysql = sourceIsMysql;
+        source.connection = source.mysql ? source.openMysql(settings) : source.openSqlite(settings);
+        try (source; Statement sourceStatement = source.connection.createStatement()) {
+            source.createTable();
+            createTable();
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
             try {
                 for (String table : List.of("plotborder_border", "plotborder_wall", "plotborder_permissions", "plotborder_translations", "plotborder_buy")) {
-                    try (Statement delete = destination.connection.createStatement()) {
+                    int copied = 0;
+                    try (Statement delete = connection.createStatement()) {
                         delete.executeUpdate("DELETE FROM " + table);
                     }
                     try (ResultSet rows = sourceStatement.executeQuery("SELECT * FROM " + table)) {
@@ -85,21 +89,23 @@ public final class PlotBorderDatabase implements AutoCloseable {
                         String placeholders = String.join(",", java.util.Collections.nCopies(columns, "?"));
                         String insertSql = "INSERT INTO " + table + "(" + String.join(",", columnNames)
                                 + ") VALUES(" + placeholders + ")";
-                        try (PreparedStatement insert = destination.connection.prepareStatement(insertSql)) {
+                        try (PreparedStatement insert = connection.prepareStatement(insertSql)) {
                             while (rows.next()) {
                                 for (int i = 1; i <= columns; i++) insert.setObject(i, rows.getObject(i));
                                 insert.addBatch();
+                                copied++;
                             }
                             insert.executeBatch();
                         }
                     }
+                    plugin.getLogger().info("PlotBorder-Konvertierung: " + copied + " Datensätze aus " + table + " übernommen.");
                 }
-                destination.connection.commit();
+                connection.commit();
             } catch (SQLException exception) {
-                destination.connection.rollback();
+                connection.rollback();
                 throw exception;
             } finally {
-                destination.connection.setAutoCommit(previousAutoCommit);
+                connection.setAutoCommit(previousAutoCommit);
             }
         }
     }
@@ -346,7 +352,7 @@ public final class PlotBorderDatabase implements AutoCloseable {
         String query = "SELECT b.id, b.blockname, b.permission, b.price, p.once, p.description "
                 + "FROM " + table + " b "
                 + "LEFT JOIN plotborder_permissions p ON p.permission = b.permission "
-                + "ORDER BY COALESCE(p.sort_order, 2147483647) ASC, b.blockname COLLATE NOCASE ASC, b.id ASC";
+                + "ORDER BY COALESCE(p.sort_order, 2147483647) ASC, LOWER(b.blockname) ASC, b.id ASC";
         try (Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery(query)) {
             while (rows.next()) {
