@@ -155,8 +155,12 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     public boolean execute(Player player, String[] args) {
         if (args.length == 0 || (args.length == 1 && args[0].equalsIgnoreCase("help"))) {
             player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_title"));
-            player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_border"));
-            player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_wall"));
+            if (player.hasPermission("ethriaplotaddon.command.plotborder.border.use")) {
+                player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_border"));
+            }
+            if (player.hasPermission("ethriaplotaddon.command.plotborder.wall.use")) {
+                player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_wall"));
+            }
             player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_aliases"));
             if (player.hasPermission(PERMISSION)) {
                 player.sendMessage(plugin.getMessageManager().getComponent("plotborder_help_config"));
@@ -186,7 +190,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             return convertCommand.execute(player, java.util.Arrays.copyOfRange(args, 1, args.length));
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("border")) {
-            if (!player.hasPermission("ethriaplotaddon.plotborder.use")) {
+            if (!player.hasPermission("ethriaplotaddon.command.plotborder.border.use")) {
                 player.sendMessage(message("no_permission"));
                 return true;
             }
@@ -195,7 +199,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("wall")) {
-            if (!player.hasPermission("ethriaplotaddon.plotborder.use")) {
+            if (!player.hasPermission("ethriaplotaddon.command.plotborder.wall.use")) {
                 player.sendMessage(message("no_permission"));
                 return true;
             }

@@ -82,11 +82,24 @@ permissions:
     default: op
     children:
       ethriaplotaddon.plotborder.use: true
+      ethriaplotaddon.command.plotborder.border.use: true
+      ethriaplotaddon.command.plotborder.wall.use: true
       ethriaplotaddon.plotborder.config: true
       ethriaplotaddon.plotborder.translations: true
 
   ethriaplotaddon.plotborder.use:
-    description: Darf Plotborder und Plotwand ansehen und ändern
+    description: Legacy-Berechtigung für Plotborder und Plotwand
+    default: false
+    children:
+      ethriaplotaddon.command.plotborder.border.use: true
+      ethriaplotaddon.command.plotborder.wall.use: true
+
+  ethriaplotaddon.command.plotborder.border.use:
+    description: Darf /plotborder border verwenden
+    default: false
+
+  ethriaplotaddon.command.plotborder.wall.use:
+    description: Darf /plotborder wall verwenden
     default: false
 
   ethriaplotaddon.plotborder.translations:
