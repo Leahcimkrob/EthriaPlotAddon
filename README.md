@@ -1,6 +1,6 @@
 # EthriaPlotAddon
 
-[![Version](https://img.shields.io/badge/Version-1.6-brightgreen.svg)](https://github.com/leahcimkrob/EthriaPlotAddon/releases)
+[![Version](https://img.shields.io/badge/Version-1.7.0-brightgreen.svg)](https://github.com/leahcimkrob/EthriaPlotAddon/releases)
 [![Java](https://img.shields.io/badge/Java-25+-orange.svg)](https://openjdk.org/projects/jdk/25/)
 [![Paper](https://img.shields.io/badge/Paper-26.2+-blue.svg)](https://papermc.io/)
 [![PlotSquared](https://img.shields.io/badge/PlotSquared-7.6+-green.svg)](https://github.com/IntellectualSites/PlotSquared)
@@ -29,6 +29,7 @@ Ein leistungsstarkes Minecraft-Plugin für PlotSquared-Server mit Entity-Zählun
 - **Plot Info**: `/plotinfo` - View plot records, clickable locations, and full notes in a book
 - **Plot Info Storage**: SQLite or MySQL database support
 - **Plot Check Storage**: Local SQLite or shared MySQL storage for player online history
+- **Plot Border and Wall**: Players can select plot borders with `/plotborder border` and plot walls with `/plotborder wall`; each command can be enabled separately with its own permission
 
 ### 🔧 Administration
 - **Configuration Reload**: `/plotaddon reload`
@@ -71,24 +72,16 @@ Ein leistungsstarkes Minecraft-Plugin für PlotSquared-Server mit Entity-Zählun
 
 # Administration
 /plotaddon reload               # Reload config
-/plotaddon help                 # Show help
+/plotaddon help                 # Show help1
+
+Plotborder/Plotwall
+/plotborder plotborder          # The plot border is changed.
+/plotborder wall                # The plot wall is changed.
 ```
 
 ---
 
 ## 🔐 Permissions
-
-### Player
-- `ethriaplotaddon.count.own` - Count on own plots
-- `ethriaplotaddon.count.group.animals` - Count animals
-- `ethriaplotaddon.plotcheck.use` - Check plot info
-- `ethriaplotaddon.plotinfo.view` - View plot info for owned plots
-
-### Admin
-- `ethriaplotaddon.admin` - Full access + live plot updates
-- `ethriaplotaddon.count.reload` - Reload config
-- `ethriaplotaddon.plotinfo.edit` - Add, edit, and view plot info entries
-- `ethriaplotaddon.plotinfo.list` - List plot info entries for a player
 
 **Full permission list**: [Wiki Permissions](https://github.com/leahcimkrob/EthriaPlotAddon/wiki/en-PERMISSIONS)
 
