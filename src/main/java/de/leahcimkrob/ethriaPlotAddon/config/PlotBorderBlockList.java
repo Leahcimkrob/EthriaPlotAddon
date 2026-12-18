@@ -47,6 +47,12 @@ public final class PlotBorderBlockList {
         return section == null ? List.of() : new ArrayList<>(section.getKeys(false));
     }
 
+    /** Additional block-state variants offered by the plot border picker. */
+    public List<String> blockStateVariants() {
+        return config.getStringList("block-state-variants").stream()
+                .map(String::trim).filter(value -> !value.isEmpty()).toList();
+    }
+
     public Material patternIcon(String patternName) {
         String normalized = normalizePatternName(patternName);
         var patterns = config.getConfigurationSection("patterns");

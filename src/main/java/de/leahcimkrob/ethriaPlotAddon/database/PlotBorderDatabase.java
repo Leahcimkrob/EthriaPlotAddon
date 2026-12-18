@@ -11,6 +11,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -253,23 +254,11 @@ public final class PlotBorderDatabase implements AutoCloseable {
     }
 
     public synchronized void addBorder(String blockName, String permission) throws SQLException {
-        ensureOpen();
-        String sql = "INSERT INTO plotborder_border(blockname, permission) VALUES(?,?)";
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, blockName);
-            statement.setString(2, permission);
-            statement.executeUpdate();
-        }
+        addEntry("plotborder_border", blockName, permission);
     }
 
     public synchronized void updateBorderPermission(long id, String permission) throws SQLException {
-        ensureOpen();
-        try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE plotborder_border SET permission = ? WHERE id = ?")) {
-            statement.setString(1, permission);
-            statement.setLong(2, id);
-            statement.executeUpdate();
-        }
+        updateEntryPermission("plotborder_border", id, permission);
     }
 
     public synchronized void updateBorderPrice(long id, java.math.BigDecimal price) throws SQLException {
@@ -320,22 +309,57 @@ public final class PlotBorderDatabase implements AutoCloseable {
 
     private void addEntry(String table, String blockName, String permission) throws SQLException {
         ensureOpen();
+        java.math.BigDecimal price = isAdminshopPermission(permission) ? defaultAdminshopPrice() : null;
         try (PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO " + table + "(blockname, permission) VALUES(?,?)")) {
+                "INSERT INTO " + table + "(blockname, permission, price) VALUES(?,?,?)")) {
             statement.setString(1, blockName);
             statement.setString(2, permission);
+            if (price == null) statement.setNull(3, Types.DECIMAL);
+            else statement.setBigDecimal(3, price);
             statement.executeUpdate();
         }
     }
 
     private void updateEntryPermission(String table, long id, String permission) throws SQLException {
         ensureOpen();
+        boolean adminshop = isAdminshopPermission(permission);
+        java.math.BigDecimal defaultPrice = adminshop ? defaultAdminshopPrice() : null;
         try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE " + table + " SET permission = ? WHERE id = ?")) {
+                "UPDATE " + table + " SET permission = ?, price = "
+                        + (adminshop ? "COALESCE(price, ?)" : "NULL") + " WHERE id = ?")) {
             statement.setString(1, permission);
-            statement.setLong(2, id);
+            if (adminshop) {
+                if (defaultPrice == null) statement.setNull(2, Types.DECIMAL);
+                else statement.setBigDecimal(2, defaultPrice);
+                statement.setLong(3, id);
+            } else statement.setLong(2, id);
             statement.executeUpdate();
         }
+    }
+
+    private boolean isAdminshopPermission(String permission) {
+        return permission != null && permission.toLowerCase(Locale.ROOT).endsWith(".adminshop");
+    }
+
+    private java.math.BigDecimal defaultAdminshopPrice() {
+        File defaultsFile = new File(plugin.getDataFolder(), "addons/Plotborders/defaultPermission.yml");
+        if (!defaultsFile.exists()) plugin.saveResource("addons/Plotborders/defaultPermission.yml", false);
+        FileConfiguration defaults = YamlConfiguration.loadConfiguration(defaultsFile);
+        Object value = defaults.get("plotborder.defaultprice");
+        if (!(value instanceof Number)) {
+            try (var resource = plugin.getResource("addons/Plotborders/defaultPermission.yml")) {
+                if (resource != null) {
+                    FileConfiguration bundledDefaults = YamlConfiguration.loadConfiguration(
+                            new java.io.InputStreamReader(resource, java.nio.charset.StandardCharsets.UTF_8));
+                    value = bundledDefaults.get("plotborder.defaultprice");
+                }
+            } catch (java.io.IOException exception) {
+                plugin.getLogger().warning("Adminshop-Standardpreis konnte nicht gelesen werden: " + exception.getMessage());
+            }
+        }
+        if (!(value instanceof Number number)) return null;
+        java.math.BigDecimal price = new java.math.BigDecimal(number.toString());
+        return price.signum() >= 0 ? price : null;
     }
 
     private void deleteEntry(String table, long id) throws SQLException {

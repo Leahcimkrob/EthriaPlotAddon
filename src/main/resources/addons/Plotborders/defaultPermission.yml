@@ -22,3 +22,5 @@ plotborder:
         once: true
     - plotborder.wall.Adminshop:
         once: true
+  # default Blockpreis für die Adminshop-Permission
+  defaultprice: 250000

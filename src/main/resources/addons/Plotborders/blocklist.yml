@@ -17,6 +17,19 @@ patterns:
   lava: lava_bucket
   air: bucket
 
+# Additional PlotSquared block-state variants shown as separate border items.
+# These entries preserve their full state when saved and applied to a plot.
+block-state-variants:
+  - minecraft:copper_bulb[lit=true]
+  - minecraft:exposed_copper_bulb[lit=true]
+  - minecraft:weathered_copper_bulb[lit=true]
+  - minecraft:oxidized_copper_bulb[lit=true]
+  - minecraft:waxed_copper_bulb[lit=true]
+  - minecraft:waxed_exposed_copper_bulb[lit=true]
+  - minecraft:waxed_weathered_copper_bulb[lit=true]
+  - minecraft:waxed_oxidized_copper_bulb[lit=true]
+  - minecraft:redstone_lamp[lit=true]
+
 # allowed: extra materials to offer even if they are normally non-solid or
 # excluded by the built-in safety filter. Explicit blocked entries still win.
 # Supports material names, wildcards, or item tags such as \#doors.

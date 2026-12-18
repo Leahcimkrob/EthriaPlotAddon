@@ -69,7 +69,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     private final Map<UUID, String> blockSearchTerms = new HashMap<>();
     private Map<String, String> germanTranslations = Map.of();
     private final Map<UUID, Long> editingPermissionIds = new HashMap<>();
-    private final Map<UUID, Material> permissionMenuMaterials = new HashMap<>();
+    private final Map<UUID, String> permissionMenuBlocks = new HashMap<>();
     private final Map<UUID, String> selectedPermissions = new HashMap<>();
     private final Map<UUID, String> originalPermissions = new HashMap<>();
     private final java.util.Set<UUID> permissionGuiTransitions = new java.util.HashSet<>();
@@ -256,13 +256,32 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     public void openOverview(Player player, int page) {
         List<BorderEntry> borders;
         try {
+            List<PermissionEntry> permissionEntries = configuredPermissions(type(player));
+            Map<String, Integer> permissionOrder = new HashMap<>();
+            for (int index = 0; index < permissionEntries.size(); index++) {
+                permissionOrder.put(permissionEntries.get(index).permission().toLowerCase(Locale.ROOT), index);
+            }
             borders = entriesForType(type(player));
+            borders = borders.stream()
+                    .sorted(java.util.Comparator
+                            .comparingInt((BorderEntry entry) -> permissionOrder.getOrDefault(
+                                    entry.permission().toLowerCase(Locale.ROOT), Integer.MAX_VALUE))
+                            .thenComparing(entry -> blockSortName(entry.blockName()), String.CASE_INSENSITIVE_ORDER)
+                            .thenComparingLong(BorderEntry::id))
+                    .toList();
         } catch (SQLException exception) {
             plugin.getLogger().warning("Plotborder-Einträge konnten nicht geladen werden: " + exception.getMessage());
             player.sendMessage(message("border_database_error"));
             return;
         }
         overviewGui.openAdmin(player, borders, page, type(player));
+    }
+
+    private String blockSortName(String blockId) {
+        Material material = baseMaterial(blockId);
+        if (material == null) return blockId == null ? "" : blockId;
+        String translated = germanMaterialName(material);
+        return translated.isBlank() ? pretty(material) : translated;
     }
 
     private List<PermissionEntry> configuredPermissions(String type) throws SQLException {
@@ -368,7 +387,18 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         List<BorderEntry> borders;
         try {
             ensureConfiguredPermissions(type(player));
-            borders = entriesForType(type(player));
+            List<PermissionEntry> permissionEntries = configuredPermissions(type(player));
+            Map<String, Integer> permissionOrder = new HashMap<>();
+            for (int index = 0; index < permissionEntries.size(); index++) {
+                permissionOrder.put(permissionEntries.get(index).permission().toLowerCase(Locale.ROOT), index);
+            }
+            borders = entriesForType(type(player)).stream()
+                    .sorted(java.util.Comparator
+                            .comparingInt((BorderEntry entry) -> permissionOrder.getOrDefault(
+                                    entry.permission().toLowerCase(Locale.ROOT), Integer.MAX_VALUE))
+                            .thenComparing(entry -> blockSortName(entry.blockName()), String.CASE_INSENSITIVE_ORDER)
+                            .thenComparingLong(BorderEntry::id))
+                    .toList();
         } catch (SQLException exception) {
             player.sendMessage(message("border_database_error"));
             return;
@@ -380,14 +410,16 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         initializeDefaultPermissions();
     }
 
-    private void openPermissionMenu(Player player, Material material) {
+    private void openPermissionMenu(Player player, String blockId) {
+        Material material = material(blockId);
+        if (material == null) return;
         selectedMaterials.put(player.getUniqueId(), material);
-        permissionMenuMaterials.put(player.getUniqueId(), material);
+        permissionMenuBlocks.put(player.getUniqueId(), blockId);
         String original = null;
         try {
             List<BorderEntry> existing = entriesForType(type(player));
             for (BorderEntry entry : existing) {
-                if (entry.blockName().equalsIgnoreCase(material.getKey().toString())) {
+                if (entry.blockName().equalsIgnoreCase(blockId)) {
                     original = entry.permission();
                     break;
                 }
@@ -402,8 +434,9 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     }
 
     private void openPermissionPage(Player player, int page) {
-        Material material = permissionMenuMaterials.get(player.getUniqueId());
-        if (material == null) return;
+        String blockId = permissionMenuBlocks.get(player.getUniqueId());
+        if (blockId == null) return;
+        Material material = material(blockId);
         List<String> permissions = getBorderPermissions(type(player));
         String selected = selectedPermissions.get(player.getUniqueId());
         permissionConfigGui.openSelection(player, material, permissions, selected, page, type(player));
@@ -411,7 +444,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     }
 
     private List<String> getBorderPermissions() {
-        UUID playerId = permissionMenuMaterials.keySet().stream().findFirst().orElse(null);
+        UUID playerId = permissionMenuBlocks.keySet().stream().findFirst().orElse(null);
         Player player = playerId == null ? null : Bukkit.getPlayer(playerId);
         return getBorderPermissions(type(player));
     }
@@ -513,7 +546,10 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                         String blockId = plain(clicked.getItemMeta().displayName());
                         blockMaterial = material(blockId);
                     }
-                    if (blockMaterial != null) openPermissionMenu(player, blockMaterial);
+                    String blockId = clicked.getItemMeta().getPersistentDataContainer().get(
+                            materialKey, PersistentDataType.STRING);
+                    if (blockId == null && blockMaterial != null) blockId = blockMaterial.getKey().toString();
+                    if (blockId != null) openPermissionMenu(player, blockId);
                     return;
                 }
             }
@@ -676,8 +712,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             } else if (item.getItemMeta().getPersistentDataContainer().has(materialKey, PersistentDataType.STRING)) {
                 blockPickerPages.remove(player.getUniqueId());
                 String materialName = item.getItemMeta().getPersistentDataContainer().get(materialKey, PersistentDataType.STRING);
-                Material selected = Material.matchMaterial(materialName);
-                if (selected != null) openPermissionMenu(player, selected);
+                openPermissionMenu(player, materialName);
             }
             return;
         }
@@ -686,7 +721,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                 && event.getClickedInventory() == event.getView().getTopInventory()) {
             event.setCancelled(true);
             ItemStack item = event.getCurrentItem();
-            if (item != null && item.getType().isBlock()) openPermissionMenu(player, item.getType());
+            if (item != null && item.getType().isBlock()) openPermissionMenu(player, item.getType().getKey().toString());
         }
     }
 
@@ -824,16 +859,39 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                 allowedBlocks.add(special);
             }
         }
-        List<Material> blocks = allowedBlocks.stream().sorted(java.util.Comparator.comparing(Material::name)).toList();
+        List<String> blocks = new java.util.ArrayList<>();
+        allowedBlocks.stream().map(Material::getKey).map(Object::toString)
+                .filter(blockId -> matchesBlockSearch(player, blockId))
+                .forEach(blocks::add);
+        if ("border".equals(type(player))) {
+            blockList.blockStateVariants().stream()
+                    .filter(blockId -> matchesBlockSearch(player, blockId))
+                    .filter(blockId -> !blocks.contains(blockId))
+                    .forEach(blocks::add);
+        }
+        blocks.sort(java.util.Comparator
+                .comparing((String blockId) -> germanMaterialName(baseMaterial(blockId)), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(String::compareToIgnoreCase));
         int contentSlots = (rows - 1) * 9;
         int start = Math.max(0, page) * contentSlots;
         for (int i = start; i < Math.min(start + contentSlots, blocks.size()); i++) {
-            Material material = blocks.get(i);
+            String blockId = blocks.get(i);
+            Material material = baseMaterial(blockId);
+            if (material == null) continue;
             ItemStack item = new ItemStack(blockPickerIcon(material));
+            if (blockId.endsWith("[lit=true]")) {
+                item = new ItemStack(material);
+            }
             ItemMeta meta = item.getItemMeta();
             meta.displayName(net.kyori.adventure.text.Component.translatable(material.translationKey())
                     .color(net.kyori.adventure.text.format.NamedTextColor.WHITE));
-            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
+            if (blockId.endsWith("[lit=true]")) {
+                meta.setEnchantmentGlintOverride(true);
+                meta.displayName(net.kyori.adventure.text.Component.translatable(material.translationKey())
+                        .append(net.kyori.adventure.text.Component.text(" (leuchtend)"))
+                        .color(net.kyori.adventure.text.format.NamedTextColor.WHITE));
+            }
+            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, blockId);
             item.setItemMeta(meta);
             inventory.setItem(i - start, item);
         }
@@ -864,6 +922,14 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
                 || searchableMaterialName(material.getKey().toString(), query)
                 || searchableMaterialName(pretty(material), query)
                 || searchableMaterialName(localizedMaterialName(material, player), query);
+    }
+
+    private boolean matchesBlockSearch(Player player, String blockId) {
+        String query = blockSearchTerms.getOrDefault(player.getUniqueId(), "").strip().toLowerCase(Locale.ROOT);
+        if (query.isEmpty()) return true;
+        String baseId = blockId.substring(0, blockId.indexOf('[') < 0 ? blockId.length() : blockId.indexOf('['));
+        Material material = baseMaterial(baseId);
+        return searchableMaterialName(blockId, query) || material != null && matchesBlockSearch(player, material);
     }
 
     private boolean searchableMaterialName(String name, String query) {
@@ -949,8 +1015,8 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             return;
         }
         if (plain(event.getView().title()).equals(plain(typeComponent(player, "border_permission_title", "wall_permission_title")))) {
-            Material material = permissionMenuMaterials.get(player.getUniqueId());
-            if (material != null) savePendingBorderSelection(player);
+            String blockId = permissionMenuBlocks.get(player.getUniqueId());
+            if (blockId != null) savePendingBorderSelection(player);
             clearPendingSelection(player);
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (player.isOnline()) openOverview(player, 0);
@@ -970,7 +1036,7 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
 
     private void clearPendingSelection(Player player) {
         selectedMaterials.remove(player.getUniqueId());
-        permissionMenuMaterials.remove(player.getUniqueId());
+        permissionMenuBlocks.remove(player.getUniqueId());
         blockPickerPages.remove(player.getUniqueId());
         selectedPermissions.remove(player.getUniqueId());
         originalPermissions.remove(player.getUniqueId());
@@ -1036,14 +1102,15 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
             return;
         }
 
-        Material material = Material.matchMaterial(materialName);
+        Material material = material(materialName);
         if (material == null || !material.isBlock()) {
             pendingOnceBorderChanges.remove(player.getUniqueId());
             return;
         }
         try {
             for (com.plotsquared.core.plot.Plot part : plot.getConnectedPlots()) {
-                if (!part.getPlotModificationManager().setComponent(type, material.getKey().toString(), null, null)) {
+                String component = materialName.contains("[") ? materialName : material.getKey().toString();
+                if (!part.getPlotModificationManager().setComponent(type, component, null, null)) {
                     pendingOnceBorderChanges.remove(player.getUniqueId());
                     player.sendMessage("§cPlotSquared konnte diesen Plotrand nicht setzen.");
                     return;
@@ -1213,17 +1280,19 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
     }
 
     private void savePendingBorderSelection(Player player) {
-        Material material = permissionMenuMaterials.get(player.getUniqueId());
+        String blockId = permissionMenuBlocks.get(player.getUniqueId());
         String selected = selectedPermissions.get(player.getUniqueId());
         String original = originalPermissions.get(player.getUniqueId());
-        if (material == null || selected == null || selected.equals(original)) return;
+        if (blockId == null || selected == null || selected.equals(original)) return;
         try {
             Long editingId = editingEntryIds.remove(player.getUniqueId());
-            if ("wall".equals(type(player))) {
+            boolean wall = "wall".equals(type(player));
+            if (wall) {
                 if (editingId != null) plugin.getPlotBorderDatabase().updateWallPermission(editingId, selected);
-                else plugin.getPlotBorderDatabase().addWall(material.getKey().toString(), selected);
+                else plugin.getPlotBorderDatabase().addWall(blockId, selected);
             } else if (editingId != null) plugin.getPlotBorderDatabase().updateBorderPermission(editingId, selected);
-            else plugin.getPlotBorderDatabase().addBorder(material.getKey().toString(), selected);
+            else plugin.getPlotBorderDatabase().addBorder(blockId, selected);
+
             player.sendMessage(plugin.getMessageManager().getComponent("border_admin_added"));
         } catch (SQLException exception) {
             plugin.getLogger().warning("Plotborder konnte nicht gespeichert werden: " + exception.getMessage());
@@ -1321,13 +1390,18 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         return new ItemStack(fallback);
     }
 
-    private Material material(String blockId) {
-        Material material = Material.matchMaterial(blockId);
+    private Material baseMaterial(String blockId) {
+        int stateStart = blockId == null ? -1 : blockId.indexOf('[');
+        String baseId = stateStart < 0 ? blockId : blockId.substring(0, stateStart);
+        Material material = Material.matchMaterial(baseId);
         if (material == null && blockId != null && blockId.startsWith("minecraft:")) {
-            material = Material.matchMaterial(blockId.substring("minecraft:".length()));
+            int namespaceEnd = baseId.indexOf(':');
+            material = Material.matchMaterial(baseId.substring(namespaceEnd + 1));
         }
         return material;
     }
+
+    private Material material(String blockId) { return baseMaterial(blockId); }
 
     private Component component(String key) { return MINI.deserialize(plugin.getMessageManager().getRawMessage(key)); }
     private Component typeComponent(Player player, String borderKey, String wallKey) {

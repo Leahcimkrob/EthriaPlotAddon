@@ -50,9 +50,13 @@ public final class PlotBorderOverviewGui {
             Material icon = displayIcon(entry.blockName(), material);
             ItemStack item = new ItemStack(icon);
             ItemMeta meta = item.getItemMeta();
-            meta.displayName(materialDisplayName(material));
+            meta.displayName(blockDisplayName(entry.blockName(), material));
             List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
             for (String line : plugin.getMessageManager().getRawMessageList("border_admin_item_lore")) {
+                if (line.toLowerCase(java.util.Locale.ROOT).contains("shift-left-click: edit price")
+                        || line.toLowerCase(java.util.Locale.ROOT).contains("shift-linksklick: preis bearbeiten")) {
+                    if (!entry.permission().toLowerCase(java.util.Locale.ROOT).endsWith(".adminshop")) continue;
+                }
                 lore.add(MINI.deserialize(line
                         .replace("<permission>", escape(entry.permission()))
                         .replace("<price>", entry.price() == null ? "nicht gesetzt" : entry.price().stripTrailingZeros().toPlainString())
@@ -61,7 +65,7 @@ public final class PlotBorderOverviewGui {
                                 : plugin.getMessageManager().getRawMessage("border_once_no"))));
             }
             meta.lore(lore);
-            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
+            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, entry.blockName());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_entry_id"),
                     PersistentDataType.LONG, entry.id());
             item.setItemMeta(meta);
@@ -104,7 +108,8 @@ public final class PlotBorderOverviewGui {
             if (material == null) material = Material.STONE;
             ItemStack item = new ItemStack(displayIcon(entry.blockName(), material));
             ItemMeta meta = item.getItemMeta();
-            meta.displayName(materialDisplayName(material));
+            meta.displayName(blockDisplayName(entry.blockName(), material));
+            if (entry.blockName() != null && entry.blockName().contains("[lit=true]")) meta.setEnchantmentGlintOverride(true);
             List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
             if (entry.description() != null && !entry.description().isBlank()) {
                 lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage("border_permission_description")
@@ -122,7 +127,7 @@ public final class PlotBorderOverviewGui {
                     ? "border_shop_click_to_buy" : "border_item_lore";
             lore.add(MINI.deserialize(plugin.getMessageManager().getRawMessage(actionLoreKey)));
             meta.lore(lore);
-            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
+            meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, entry.blockName());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_entry_id"),
                     PersistentDataType.LONG, entry.id());
             meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "plotborder_permission"),
@@ -149,9 +154,11 @@ public final class PlotBorderOverviewGui {
     }
 
     private Material material(String name) {
-        Material result = Material.matchMaterial(name);
+        int stateStart = name == null ? -1 : name.indexOf('[');
+        String baseName = stateStart < 0 ? name : name.substring(0, stateStart);
+        Material result = Material.matchMaterial(baseName);
         if (result == null && name != null && name.startsWith("minecraft:")) {
-            result = Material.matchMaterial(name.substring("minecraft:".length()));
+            result = Material.matchMaterial(baseName.substring("minecraft:".length()));
         }
         return result;
     }
@@ -159,12 +166,19 @@ public final class PlotBorderOverviewGui {
     private Material displayIcon(String blockName, Material logicalMaterial) {
         Material patternIcon = blockList.patternIcon(blockName);
         if (patternIcon != null) return patternIcon;
+        if (blockName != null && blockName.contains("[lit=true]")) return logicalMaterial;
         return logicalMaterial.isItem() ? logicalMaterial : Material.STONE;
     }
 
     private net.kyori.adventure.text.Component materialDisplayName(Material material) {
         return net.kyori.adventure.text.Component.translatable(material.translationKey())
                 .color(net.kyori.adventure.text.format.NamedTextColor.WHITE);
+    }
+
+    private net.kyori.adventure.text.Component blockDisplayName(String blockId, Material material) {
+        net.kyori.adventure.text.Component name = materialDisplayName(material);
+        return blockId != null && blockId.contains("[lit=true]")
+                ? name.append(net.kyori.adventure.text.Component.text(" (leuchtend)")) : name;
     }
 
     private static String escape(String text) {
