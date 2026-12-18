@@ -4,6 +4,7 @@ import de.leahcimkrob.ethriaPlotAddon.commands.SubcommandManager;
 import de.leahcimkrob.ethriaPlotAddon.commands.plotborder.PlotBorderTabCompleter;
 import de.leahcimkrob.ethriaPlotAddon.config.ConfigManager;
 import de.leahcimkrob.ethriaPlotAddon.config.BookConfigManager;
+import de.leahcimkrob.ethriaPlotAddon.config.YamlConfigUpdater;
 import de.leahcimkrob.ethriaPlotAddon.database.DatabaseManager;
 import de.leahcimkrob.ethriaPlotAddon.database.PlotCheckDatabase;
 import de.leahcimkrob.ethriaPlotAddon.database.PlotBorderDatabase;
@@ -48,6 +49,15 @@ public class EthriaPlotAddon extends JavaPlugin implements Listener {
     public void onEnable() {
         // Plugin startup logic
         getLogger().info("EthriaPlotAddon wird gestartet...");
+
+        try {
+            new YamlConfigUpdater(this).updateAll();
+        } catch (Exception exception) {
+            getLogger().severe("Plugin-YAML-Dateien konnten nicht aktualisiert werden: " + exception.getMessage());
+            exception.printStackTrace();
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
 
         // Initialisiere Config Manager
         configManager = new ConfigManager(this);

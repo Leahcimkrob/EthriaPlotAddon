@@ -346,17 +346,6 @@ public final class PlotBorderDatabase implements AutoCloseable {
         if (!defaultsFile.exists()) plugin.saveResource("addons/Plotborders/defaultPermission.yml", false);
         FileConfiguration defaults = YamlConfiguration.loadConfiguration(defaultsFile);
         Object value = defaults.get("plotborder.defaultprice");
-        if (!(value instanceof Number)) {
-            try (var resource = plugin.getResource("addons/Plotborders/defaultPermission.yml")) {
-                if (resource != null) {
-                    FileConfiguration bundledDefaults = YamlConfiguration.loadConfiguration(
-                            new java.io.InputStreamReader(resource, java.nio.charset.StandardCharsets.UTF_8));
-                    value = bundledDefaults.get("plotborder.defaultprice");
-                }
-            } catch (java.io.IOException exception) {
-                plugin.getLogger().warning("Adminshop-Standardpreis konnte nicht gelesen werden: " + exception.getMessage());
-            }
-        }
         if (!(value instanceof Number number)) return null;
         java.math.BigDecimal price = new java.math.BigDecimal(number.toString());
         return price.signum() >= 0 ? price : null;

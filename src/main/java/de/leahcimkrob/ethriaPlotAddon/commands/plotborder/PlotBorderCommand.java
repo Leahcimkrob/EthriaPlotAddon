@@ -863,12 +863,10 @@ public final class PlotBorderCommand implements SubcommandExecutor, Listener {
         allowedBlocks.stream().map(Material::getKey).map(Object::toString)
                 .filter(blockId -> matchesBlockSearch(player, blockId))
                 .forEach(blocks::add);
-        if ("border".equals(type(player))) {
-            blockList.blockStateVariants().stream()
-                    .filter(blockId -> matchesBlockSearch(player, blockId))
-                    .filter(blockId -> !blocks.contains(blockId))
-                    .forEach(blocks::add);
-        }
+        blockList.blockStateVariants().stream()
+                .filter(blockId -> matchesBlockSearch(player, blockId))
+                .filter(blockId -> !blocks.contains(blockId))
+                .forEach(blocks::add);
         blocks.sort(java.util.Comparator
                 .comparing((String blockId) -> germanMaterialName(baseMaterial(blockId)), String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(String::compareToIgnoreCase));
